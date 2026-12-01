@@ -196,11 +196,13 @@ test('支持通过 PATH 环境变量与 Windows 注册表 App Paths 探测非 C 
   assert.equal(detected.find((a) => a.id === 'vscode').exePath, 'D:\\Program Files\\Microsoft VS Code\\Code.exe');
   assert.equal(detected.find((a) => a.id === 'cursor').exePath, 'E:\\Apps\\Cursor\\Cursor.exe');
 
-  // 4. 在当前 Windows 环境实测，应能实际探测到本机安装的 VS Code（无副作用只读）
+  // 4. 在当前 Windows 环境只读实测：不假设宿主机必装 VS Code（兼容无 VS Code 的 CI 环境）
   if (process.platform === 'win32') {
     const realApps = detectInstalledApps();
-    const realVscode = realApps.find((a) => a.id === 'vscode');
-    assert.ok(realVscode, '当前 Windows 本机应探测到 VS Code');
-    assert.equal(fs.existsSync(realVscode.exePath), true);
+    assert.equal(Array.isArray(realApps), true);
+    for (const app of realApps) {
+      assert.equal(typeof app.id, 'string');
+      assert.equal(fs.existsSync(app.exePath), true, `探测到的应用路径应真实存在: ${app.exePath}`);
+    }
   }
 });

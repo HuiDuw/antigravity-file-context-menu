@@ -24,7 +24,7 @@
     "agy-file-menu": "./bin/cli.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test",
     "status": "node bin/cli.js status",
     "inspect": "node bin/cli.js inspect",
     "doctor": "node bin/cli.js doctor"
