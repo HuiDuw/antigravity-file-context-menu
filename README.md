@@ -11,6 +11,19 @@
 
 ---
 
+## 效果预览
+
+### 1. 完整右键菜单 + 真实系统图标 + 「打开方式」子菜单
+![完整右键菜单与真实系统图标](./docs/assets/menu-overview.png)
+
+### 2. `.js` / `.cmd` / `.ps1` 脚本安全防护（仅允许编辑器查看源码，屏蔽直接运行与「选择其他应用」）
+![脚本文件安全防护菜单](./docs/assets/menu-script-safe.png)
+
+### 3. 复制路径 / 复制内容 / 另存为即时操作反馈 Toast
+![轻量操作反馈 Toast](./docs/assets/toast-feedback.png)
+
+---
+
 ## 核心特性
 
 ### 向 Codex 对齐的完整右键菜单（v0.4.0）
