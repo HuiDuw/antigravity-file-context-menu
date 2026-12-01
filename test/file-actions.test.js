@@ -127,13 +127,13 @@ test('Codex 动作：open-with 安全校验（编辑器查看脚本、拦截浏�
       };
     };
 
-    // 1. 合法：用 VS Code 查看 .cmd 源码
+    // 1. 合法：用 VS Code 查看 .cmd 源码并透传 --goto 行号
     const okCmd = await executeFileAction(
-      { action: 'open-with', filePath: cmdPath, appPath: fakeCodeExe, appKind: 'editor' },
+      { action: 'open-with', filePath: cmdPath, appPath: fakeCodeExe, appKind: 'editor', line: 12, column: 5 },
       { spawnApp: mockSpawn }
     );
     assert.equal(okCmd.ok, true);
-    assert.deepEqual(launched[0], { exe: fakeCodeExe, args: [cmdPath] });
+    assert.deepEqual(launched[0], { exe: fakeCodeExe, args: ['--goto', `${cmdPath}:12:5`] });
 
     // 2. 拦截：用浏览器打开脚本
     const badCmd = await executeFileAction(

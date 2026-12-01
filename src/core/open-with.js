@@ -152,34 +152,58 @@ function getOpenWithAppsForFile(filePath, fileMeta = {}, installedApps = []) {
 }
 
 /**
+ * 判断应用程序是否支持 `--goto <file>:<line>[:<col>]` 行号精准跳转（VS Code / Cursor）。
+ *
+ * @param {string} exePath 应用程序路径
+ * @returns {boolean}
+ */
+function supportsGotoJump(exePath) {
+  if (!exePath || typeof exePath !== 'string') return false;
+  const base = path.win32.basename(exePath.trim()).toLowerCase();
+  return base === 'code.exe' || base === 'cursor.exe';
+}
+
+/**
  * 以零 Shell 拼接的方式安全启动指定应用程序打开目标文件。
+ * 若应用支持 `--goto` 且存在行号线索，则自动定位到对应行（及列）。
  *
  * @param {string} exePath 应用程序可执行文件路径
  * @param {string} filePath 目标文件路径
  * @param {Function} [spawnFn] 可选 spawn 实现（测试用）
- * @returns {Promise<{ launched: boolean, error?: string }>}
+ * @param {object} [options] 可选跳行信息 { line?: number|null, column?: number|null }
+ * @returns {Promise<{ launched: boolean, error?: string, args?: string[] }>}
  */
-function launchWithApplication(exePath, filePath, spawnFn) {
+function launchWithApplication(exePath, filePath, spawnFn, options = {}) {
   const spawner = spawnFn || spawn;
+  const line = Number(options && options.line);
+  const column = Number(options && options.column);
+  let args = [filePath];
+  if (supportsGotoJump(exePath) && Number.isInteger(line) && line > 0) {
+    const gotoTarget = Number.isInteger(column) && column > 0
+      ? `${filePath}:${line}:${column}`
+      : `${filePath}:${line}`;
+    args = ['--goto', gotoTarget];
+  }
+
   return new Promise((resolve) => {
     try {
-      const child = spawner(exePath, [filePath], {
+      const child = spawner(exePath, args, {
         detached: true,
         stdio: 'ignore',
         windowsHide: false,
         shell: false,
       });
       child.once('error', (err) => {
-        resolve({ launched: false, error: err ? err.message : '启动应用程序失败' });
+        resolve({ launched: false, error: err ? err.message : '启动应用程序失败', args });
       });
       child.once('spawn', () => {
         if (typeof child.unref === 'function') {
           child.unref();
         }
-        resolve({ launched: true });
+        resolve({ launched: true, args });
       });
     } catch (err) {
-      resolve({ launched: false, error: err ? err.message : '无法启动应用程序' });
+      resolve({ launched: false, error: err ? err.message : '无法启动应用程序', args });
     }
   });
 }
@@ -187,5 +211,6 @@ function launchWithApplication(exePath, filePath, spawnFn) {
 module.exports = {
   detectInstalledApps,
   getOpenWithAppsForFile,
+  supportsGotoJump,
   launchWithApplication,
 };

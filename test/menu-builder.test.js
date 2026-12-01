@@ -215,3 +215,32 @@ test('双语自动切换：resolveMenuLocale 与英文菜单渲染', () => {
   );
   assert.equal(enSpec.items[2].submenu[3].label, 'Choose another app...');
 });
+
+test('源码带行号时，打开方式中 VS Code / Cursor 显示行号提示并透传 line/column', () => {
+  const appsWithCursor = {
+    apps: [
+      { id: 'vscode', label: 'VS Code', exePath: 'C:\\Code.exe', kind: 'editor' },
+      { id: 'cursor', label: 'Cursor', exePath: 'C:\\Cursor.exe', kind: 'editor' },
+      { id: 'notepad', label: '记事本', exePath: 'C:\\notepad.exe', kind: 'editor' },
+    ],
+    allowSystemChooser: true,
+  };
+  const specZh = buildFileContextMenuItems({
+    status: 'ok',
+    filePath: 'E:\\src\\main.js',
+    displayName: 'main.js',
+    line: 88,
+    column: 3,
+    canPreview: true,
+    canOpen: true,
+    canReveal: true,
+    copyContentKind: 'text',
+    openWith: appsWithCursor,
+  });
+  const sub = specZh.items[2].submenu;
+  assert.equal(sub[0].label, 'VS Code（第 88 行）');
+  assert.equal(sub[1].label, 'Cursor（第 88 行）');
+  assert.equal(sub[2].label, '记事本');
+  assert.equal(specZh.actionMap['open-with:0'].line, 88);
+  assert.equal(specZh.actionMap['open-with:0'].column, 3);
+});

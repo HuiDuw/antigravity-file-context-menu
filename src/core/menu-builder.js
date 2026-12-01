@@ -27,6 +27,7 @@ const MENU_I18N = {
     toastFileSaved: '文件已保存',
     toastDone: '已完成',
     toastRevealBtn: '在资源管理器中打开',
+    lineSuffix: (line) => `（第 ${line} 行）`,
   },
   en: {
     preview: 'Open file',
@@ -51,6 +52,7 @@ const MENU_I18N = {
     toastFileSaved: 'File saved',
     toastDone: 'Done',
     toastRevealBtn: 'Reveal in File Explorer',
+    lineSuffix: (line) => ` (Line ${line})`,
   },
 };
 
@@ -151,13 +153,17 @@ function buildTargetMenuItems(target, idPrefix, options, actionMap) {
     const subItems = [];
     candidateApps.forEach((app, appIdx) => {
       const appId = `${idPrefix}open-with:${appIdx}`;
-      subItems.push({ id: appId, label: app.label });
+      const hasLine = Number(target.line) > 0 && (app.id === 'vscode' || app.id === 'cursor');
+      const appLabel = hasLine ? `${app.label}${dict.lineSuffix(target.line)}` : app.label;
+      subItems.push({ id: appId, label: appLabel });
       actionMap[appId] = {
         action: 'open-with',
         filePath,
         appPath: app.exePath,
         appKind: app.kind,
         appLabel: app.label,
+        line: target.line || null,
+        column: target.column || null,
       };
     });
     if (allowChooser) {

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   stripLineColAnchor,
+  parseLineColInfo,
   fileUriToLocalPath,
   isExecutablePath,
   resolveTargetCandidate,
@@ -99,11 +100,16 @@ test('用例 04：特殊路径（中文、空格、#、%23）与带行号锚点�
     const res1 = resolveTargetCandidate({ rawUri: encodedUri });
     assert.equal(res1.status, 'ok');
     assert.equal(res1.filePath, specialFile);
+    assert.equal(res1.line, 10);
+    assert.equal(res1.column, null);
 
     // 情况 2：未编码的 # 路径 + :25:8 行列号
     const res2 = resolveTargetCandidate({ rawPath: `${specialFile}:25:8` });
     assert.equal(res2.status, 'ok');
     assert.equal(res2.filePath, specialFile);
+    assert.equal(res2.line, 25);
+    assert.equal(res2.column, 8);
+    assert.deepEqual(parseLineColInfo('L18C4-L20'), { line: 18, column: 4 });
 
     // 剥离函数单测：路径本身含 # 时不应被截断
     assert.deepEqual(stripLineColAnchor('E:\\需求#1\\报告.md#L12-L30'), {

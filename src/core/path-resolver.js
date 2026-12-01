@@ -70,6 +70,34 @@ function stripLineColAnchor(rawTarget) {
 }
 
 /**
+ * 将 stripLineColAnchor 提取出的 lineInfo 解析为纯数字起止行号与列号。
+ *
+ * @param {string|null} lineInfo 例如 "L10"、"L10-L20"、"L10C3-L20C5"、"12"、"12:4"
+ * @returns {{ line: number|null, column: number|null }}
+ */
+function parseLineColInfo(lineInfo) {
+  if (!lineInfo || typeof lineInfo !== 'string') {
+    return { line: null, column: null };
+  }
+  const s = lineInfo.trim();
+  const lMatch = s.match(/^L?(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/i);
+  if (lMatch) {
+    return {
+      line: Number(lMatch[1]) > 0 ? Number(lMatch[1]) : null,
+      column: lMatch[2] && Number(lMatch[2]) > 0 ? Number(lMatch[2]) : null,
+    };
+  }
+  const colonMatch = s.match(/^(\d+)(?::(\d+))?$/);
+  if (colonMatch) {
+    return {
+      line: Number(colonMatch[1]) > 0 ? Number(colonMatch[1]) : null,
+      column: colonMatch[2] && Number(colonMatch[2]) > 0 ? Number(colonMatch[2]) : null,
+    };
+  }
+  return { line: null, column: null };
+}
+
+/**
  * 安全解码 URL 编码片段；若包含非法 % 序列则回退原样，避免抛出 URIError。
  *
  * @param {string} text 待解码字符串
@@ -319,21 +347,22 @@ function inspectDiskPath(candidatePath, fsOps) {
 }
 
 /**
- * 将单个原始引用串拆解为按优先级排列的本地路径候选。
+ * 将单个原始引用串拆解为按优先级排列的本地路径候选及其携带的行号/列号信息。
  *
  * @param {string} rawValue 原始 URI 或路径
- * @returns {string[]}
+ * @returns {Array<{ path: string, line: number|null, column: number|null }>}
  */
 function parseDirectLocalCandidates(rawValue) {
   if (typeof rawValue !== 'string' || !rawValue.trim()) return [];
   if (isNonLocalProtocol(rawValue)) return [];
 
   const stripped = stripLineColAnchor(rawValue);
+  const parsedLineCol = parseLineColInfo(stripped.lineInfo);
   const candidates = [];
 
-  const pushUnique = (val) => {
-    if (val && !candidates.includes(val)) {
-      candidates.push(val);
+  const pushUnique = (val, line, column) => {
+    if (val && !candidates.some((c) => c.path === val)) {
+      candidates.push({ path: val, line, column });
     }
   };
 
@@ -347,9 +376,10 @@ function parseDirectLocalCandidates(rawValue) {
     return null;
   };
 
-  pushUnique(tryConvert(stripped.clean));
+  pushUnique(tryConvert(stripped.clean), parsedLineCol.line, parsedLineCol.column);
   if (stripped.hadLineAnchor) {
-    pushUnique(tryConvert(rawValue.trim()));
+    // 若靠保留原串才匹配到文件（极少数路径自身末尾恰似锚点），则不传递误剥离的行号
+    pushUnique(tryConvert(rawValue.trim()), null, null);
   }
 
   return candidates;
@@ -358,7 +388,7 @@ function parseDirectLocalCandidates(rawValue) {
 /**
  * 构造成功命中的文件描述信息。
  */
-function buildResolvedFileEntry(candidate, check, input, fsOps) {
+function buildResolvedFileEntry(candidate, check, input, fsOps, lineCol = {}) {
   const execFlag = !check.isDirectory && isExecutablePath(candidate, input.extraBlockedExts);
   const textScriptFlag = !check.isDirectory && isTextScriptPath(candidate);
   const fileSize = Number(check.fileSize || 0);
@@ -373,6 +403,8 @@ function buildResolvedFileEntry(candidate, check, input, fsOps) {
     fileUri: toSafeFileUri(candidate),
     displayName: path.win32.basename(candidate) || '未知文件',
     fileSize,
+    line: lineCol.line || null,
+    column: lineCol.column || null,
     isDirectory: check.isDirectory,
     isExecutable: execFlag,
     isTextScript: textScriptFlag,
@@ -409,26 +441,30 @@ function resolveTargetCandidate(payload, customFs) {
   const directCandidates = [];
   for (const raw of [input.rawUri, input.rawPath, input.displayText]) {
     const parsedList = parseDirectLocalCandidates(raw);
-    for (const p of parsedList) {
-      if (!directCandidates.includes(p)) {
-        directCandidates.push(p);
+    for (const item of parsedList) {
+      const existing = directCandidates.find((c) => c.path === item.path);
+      if (!existing) {
+        directCandidates.push(item);
+      } else if (!existing.line && item.line) {
+        existing.line = item.line;
+        existing.column = item.column;
       }
     }
   }
 
   if (directCandidates.length > 0) {
     let firstFailure = null;
-    for (const candidate of directCandidates) {
-      const check = inspectDiskPath(candidate, fsOps);
+    for (const cand of directCandidates) {
+      const check = inspectDiskPath(cand.path, fsOps);
       if (check.state === 'ok') {
         return {
           status: 'ok',
-          ...buildResolvedFileEntry(candidate, check, input, fsOps),
+          ...buildResolvedFileEntry(cand.path, check, input, fsOps, cand),
           sourceType: input.sourceType || 'link',
         };
       }
       if (!firstFailure) {
-        firstFailure = { candidate, check };
+        firstFailure = { candidate: cand.path, check };
       }
     }
 
@@ -449,7 +485,9 @@ function resolveTargetCandidate(payload, customFs) {
     return { status: 'not_local', reason: '未检测到有效文件路径线索' };
   }
 
-  const strippedRel = stripLineColAnchor(relSource).clean.replace(/^file:\/\//i, '');
+  const strippedObj = stripLineColAnchor(relSource);
+  const relLineCol = parseLineColInfo(strippedObj.lineInfo);
+  const strippedRel = strippedObj.clean.replace(/^file:\/\//i, '');
   const cleanRel = safeDecodeURIComponent(strippedRel).replace(/^\.[\\/]/, '');
   if (!cleanRel) {
     return { status: 'not_local', reason: '空路径' };
@@ -491,7 +529,7 @@ function resolveTargetCandidate(payload, customFs) {
   for (const candidate of candidatePaths) {
     const check = inspectDiskPath(candidate, fsOps);
     if (check.state === 'ok') {
-      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps));
+      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps, relLineCol));
     } else if (!firstError || check.state === 'no_access') {
       firstError = { candidate, check };
     }
@@ -529,6 +567,7 @@ function resolveTargetCandidate(payload, customFs) {
 module.exports = {
   isNonLocalProtocol,
   stripLineColAnchor,
+  parseLineColInfo,
   fileUriToLocalPath,
   isWindowsAbsolutePath,
   normalizeLocalPath,

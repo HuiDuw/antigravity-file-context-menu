@@ -462,7 +462,10 @@ async function executeFileAction(request, deps) {
       }
     }
 
-    const launchRes = await launchWithApplication(appPath, rawPath, deps && deps.spawnApp);
+    const launchRes = await launchWithApplication(appPath, rawPath, deps && deps.spawnApp, {
+      line: req.line,
+      column: req.column,
+    });
     if (!launchRes.launched) {
       return {
         ok: false,
