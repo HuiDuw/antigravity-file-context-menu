@@ -5,7 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { executeFileAction } = require('../src/core/file-actions');
+const {
+  executeFileAction,
+  isInternalArtifactPath,
+  resolveSaveAsDefaultPath,
+} = require('../src/core/file-actions');
 
 test('用例 01/02：打开默认应用与资源管理器定位选中', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-act-'));
@@ -248,6 +252,67 @@ test('用例 08：主进程执行层强制拦截可执行文件直接启动，�
     const revealCmd = await executeFileAction({ action: 'reveal', filePath: cmdPath }, { shell: mockShell });
     assert.equal(revealCmd.ok, true);
     assert.equal(revealed, cmdPath);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('智能另存为目录：内部 brain 产物落到下载/桌面目录并记住上次保存目录', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-saveas-'));
+  try {
+    const downloadsDir = path.join(tmpDir, 'Downloads');
+    const desktopDir = path.join(tmpDir, 'Desktop');
+    const customSavedDir = path.join(tmpDir, 'MyReports');
+    const brainDir = path.join(tmpDir, '.gemini', 'antigravity', 'brain', 'conv-123');
+    fs.mkdirSync(downloadsDir, { recursive: true });
+    fs.mkdirSync(desktopDir, { recursive: true });
+    fs.mkdirSync(customSavedDir, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+
+    const brainFile = path.join(brainDir, '交付报告.docx');
+    const workspaceFile = 'E:\\user-workspace\\docs\\普通报告.docx';
+    fs.writeFileSync(brainFile, 'brain');
+
+    assert.equal(isInternalArtifactPath(brainFile), true);
+    assert.equal(isInternalArtifactPath(workspaceFile), false);
+
+    // 1. 内部 brain 产物优先落入下载目录
+    assert.equal(
+      resolveSaveAsDefaultPath(brainFile, { downloadsDir, desktopDir }),
+      path.join(downloadsDir, '交付报告.docx')
+    );
+
+    // 2. 普通工作区文件且无上次目录时，保持原所在目录
+    assert.equal(
+      resolveSaveAsDefaultPath(workspaceFile, { downloadsDir, desktopDir }),
+      workspaceFile
+    );
+
+    // 3. 通过 executeFileAction 保存后记住上次保存目录，下次另存为自动延续该目录
+    let rememberedDir = null;
+    let capturedDefaultPath = null;
+    const savedTarget = path.join(customSavedDir, '交付报告.docx');
+    await executeFileAction(
+      { action: 'save-as', filePath: brainFile },
+      {
+        downloadsDir,
+        desktopDir,
+        onSaveDirUsed: (d) => { rememberedDir = d; },
+        dialog: {
+          async showSaveDialog(args) {
+            capturedDefaultPath = args.defaultPath;
+            return { canceled: false, filePath: savedTarget };
+          },
+        },
+      }
+    );
+    assert.equal(capturedDefaultPath, path.join(downloadsDir, '交付报告.docx'));
+    assert.equal(rememberedDir, customSavedDir);
+
+    assert.equal(
+      resolveSaveAsDefaultPath(workspaceFile, { lastSaveDir: rememberedDir, downloadsDir, desktopDir }),
+      path.join(customSavedDir, '普通报告.docx')
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

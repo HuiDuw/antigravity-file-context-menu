@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const {
@@ -67,6 +68,62 @@ function defaultSpawnOpenAs(filePath) {
 function isNoAssociationError(errMsg) {
   if (!errMsg || typeof errMsg !== 'string') return false;
   return /no application|not associated|association|1155|no program|failed to open/i.test(errMsg);
+}
+
+/**
+ * 判断文件是否位于 Antigravity 内部隐藏目录（如 .gemini/antigravity/brain）或系统临时目录中。
+ *
+ * @param {string} filePath 本地文件绝对路径
+ * @returns {boolean}
+ */
+function isInternalArtifactPath(filePath) {
+  if (!filePath || typeof filePath !== 'string') return false;
+  const norm = path.win32.normalize(filePath.trim()).toLowerCase();
+  if (/[\\/]\.gemini[\\/]antigravity[\\/](brain|scratch|tmp)[\\/]/.test(norm)) {
+    return true;
+  }
+  const tmpDir = path.win32.normalize(os.tmpdir()).toLowerCase();
+  if (tmpDir && norm.startsWith(tmpDir + '\\')) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 解析「另存为」对话框的智能默认路径：
+ * 1. 若存在有效且仍存在的上次保存目录，优先落入该目录；
+ * 2. 否则若源文件位于内部产物目录，依次回落到下载目录、桌面目录；
+ * 3. 普通工作区文件保持源文件所在目录。
+ *
+ * @param {string} sourcePath 源文件路径
+ * @param {object} [options] { lastSaveDir?, downloadsDir?, desktopDir? }
+ * @param {object} [customFs] 文件系统适配器
+ * @returns {string}
+ */
+function resolveSaveAsDefaultPath(sourcePath, options = {}, customFs = fs) {
+  const fileName = path.win32.basename(sourcePath);
+  const isValidDir = (dirPath) => {
+    if (!dirPath || typeof dirPath !== 'string') return false;
+    try {
+      const st = customFs.statSync(dirPath);
+      return typeof st.isDirectory === 'function' ? st.isDirectory() : false;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  if (isValidDir(options.lastSaveDir)) {
+    return path.win32.join(options.lastSaveDir, fileName);
+  }
+  if (isInternalArtifactPath(sourcePath)) {
+    if (isValidDir(options.downloadsDir)) {
+      return path.win32.join(options.downloadsDir, fileName);
+    }
+    if (isValidDir(options.desktopDir)) {
+      return path.win32.join(options.desktopDir, fileName);
+    }
+  }
+  return sourcePath;
 }
 
 /**
@@ -291,9 +348,18 @@ async function executeFileAction(request, deps) {
       };
     }
 
+    const defaultSavePath = resolveSaveAsDefaultPath(
+      rawPath,
+      {
+        lastSaveDir: deps.lastSaveDir,
+        downloadsDir: deps.downloadsDir,
+        desktopDir: deps.desktopDir,
+      },
+      fsAdapter
+    );
     const dialogArgs = {
       title: '另存为',
-      defaultPath: rawPath,
+      defaultPath: defaultSavePath,
     };
     const saveRes = deps.browserWindow
       ? await deps.dialog.showSaveDialog(deps.browserWindow, dialogArgs)
@@ -312,6 +378,11 @@ async function executeFileAction(request, deps) {
     const targetPath = saveRes.filePath;
     if (path.win32.normalize(targetPath).toLowerCase() !== path.win32.normalize(rawPath).toLowerCase()) {
       await fsAdapter.promises.copyFile(rawPath, targetPath);
+    }
+    if (typeof deps.onSaveDirUsed === 'function') {
+      try {
+        deps.onSaveDirUsed(path.win32.dirname(targetPath));
+      } catch (_) {}
     }
 
     const savedName = path.win32.basename(targetPath);
@@ -532,5 +603,7 @@ async function executeFileAction(request, deps) {
 module.exports = {
   defaultSpawnOpenAs,
   isNoAssociationError,
+  isInternalArtifactPath,
+  resolveSaveAsDefaultPath,
   executeFileAction,
 };
