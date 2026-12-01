@@ -6,9 +6,9 @@
 
 ### 新增
 - **原生应用与文件图标菜单**：新增 `agy-file-menu:show-menu` 通道，使用 `app.getFileIcon` 为「在默认应用中打开」及「打开方式」子菜单展示真实 Windows 系统图标。
-- **更多 Windows 常用软件与智能排序**：扩展支持 Microsoft Word / Excel / PowerPoint、WPS Office、Adobe Acrobat、Typora、Trae、Sublime Text，并根据文件扩展名优先置顶匹配软件。
+- **更多 Windows 常用软件与全盘探测**：扩展支持 Microsoft Word / Excel / PowerPoint、WPS Office、Adobe Acrobat、Typora、Trae、Sublime Text，并支持通过 `PATH` 环境变量与 Windows `App Paths` 注册表全盘探测非 C 盘安装的编辑器与常用软件，按文件扩展名智能排序。
 - **用户自定义配置**：支持 `~/.agy-file-menu.json`，可自定义 `customApps` 打开方式与 `extraBlockedExts` 安全黑名单。
-- **源码行号精准跳行**：带 `#L10` / `:12:4` 行号锚点的源码文件，在「打开方式」选择 VS Code 或 Cursor 时自动显示行号并以 `--goto` 精准定位。
+- **源码行号精准跳行**：支持从 `file://` 锚点、React Props 行号字段与展示文本括号形式三重兜底提取行号；带 `#L10` / `:12:4` 的源码在「打开方式」选择 VS Code 或 Cursor 时自动显示行号并以 `--goto` 精准定位。
 - **智能「另存为」目录**：内部 `.gemini/antigravity/brain` 产物自动默认落入「下载 / 桌面」目录，并记忆同一会话中上次保存的目标目录。
 - **中英文双语自动切换**：新增 `--lang auto|zh|en`（默认 `auto` 自动检测客户端汉化或系统语言）。
 
