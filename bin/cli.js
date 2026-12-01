@@ -20,6 +20,7 @@ function parseArgs(argv) {
     appDir: null,
     dryRun: false,
     minimal: false,
+    lang: 'auto',
     withCopyPath: false,
     fromBackup: false,
     force: false,
@@ -44,6 +45,9 @@ function parseArgs(argv) {
       flags.force = true;
     } else if (arg === '--json') {
       flags.json = true;
+    } else if (arg === '--lang' && argv[i + 1]) {
+      const l = String(argv[++i]).toLowerCase();
+      flags.lang = ['auto', 'zh', 'en'].includes(l) ? l : 'auto';
     } else if (arg === '--asar' && argv[i + 1]) {
       flags.asar = argv[++i];
     } else if (arg === '--app-dir' && argv[i + 1]) {
@@ -74,6 +78,7 @@ antigravity-file-context-menu v${PACKAGE_VERSION}
 选项:
   --asar <path>       显式指定 app.asar 路径（适合在副本上测试）
   --app-dir <path>    显式指定 Antigravity 安装目录
+  --lang <auto|zh|en> 菜单语言（默认 auto：检测到中文环境用简体中文，否则用英文）
   --minimal           安装精简两项菜单模式（仅打开文件 / 打开文件位置）
   --with-copy-path    仅配合 --minimal 使用，额外启用「复制文件路径」菜单项
   --from-backup       卸载时从 app.asar.agy-fcm.bak 整包还原
@@ -115,7 +120,7 @@ function runStatus(flags) {
 
   const installedMeta = compat.patchState.meta;
   const presetDesc = installedMeta
-    ? `${installedMeta.preset || 'codex'} (v${installedMeta.version || '未知'})`
+    ? `${installedMeta.preset || 'codex'} / lang:${installedMeta.lang || 'auto'} (v${installedMeta.version || '未知'})`
     : '未记录';
 
   console.log(`=== Antigravity 文件右键菜单状态 (v${PACKAGE_VERSION}) ===`);
@@ -168,6 +173,7 @@ function runInstall(flags) {
     asarPath: loc.asarPath,
     dryRun: flags.dryRun,
     preset,
+    lang: flags.lang,
     enableCopyPath: flags.withCopyPath,
   });
 
@@ -180,6 +186,7 @@ function runInstall(flags) {
   console.log(`目标 ASAR  : ${res.asarPath}`);
   console.log(`产品版本   : ${res.targetPackageVersion || '未知'}`);
   console.log(`菜单风格   : ${res.preset === 'minimal' ? '精简两项模式 (minimal)' : 'Codex 对齐完整菜单 (codex)'}`);
+  console.log(`菜单语言   : ${res.lang}`);
   console.log(`汉化共存   : ${res.coexistedWithChinese ? '已保留现有汉化补丁' : '纯净目标'}`);
   if (!res.dryRun) {
     const backupText =
@@ -229,7 +236,7 @@ function runDoctor(flags) {
   ]);
   const preset = flags.minimal ? 'minimal' : 'codex';
   const dryInstall = compat.compatible
-    ? installPatch({ asarPath: loc.asarPath, dryRun: true, preset, enableCopyPath: flags.withCopyPath })
+    ? installPatch({ asarPath: loc.asarPath, dryRun: true, preset, lang: flags.lang, enableCopyPath: flags.withCopyPath })
     : { ok: false };
 
   const report = {

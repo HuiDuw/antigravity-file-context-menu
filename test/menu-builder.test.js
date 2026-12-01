@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildFileContextMenuItems } = require('../src/core/menu-builder');
+const { buildFileContextMenuItems, resolveMenuLocale } = require('../src/core/menu-builder');
 
 const SAMPLE_APPS = {
   apps: [
@@ -177,4 +177,41 @@ test('用例 05：文件缺失或无权访问返回包含文件名的 Toast 提�
   assert.equal(spec.toast.type, 'error');
   assert.match(spec.toast.title, /丢失文件\.pdf/);
   assert.match(spec.toast.detail, /不存在/);
+});
+
+test('双语自动切换：resolveMenuLocale 与英文菜单渲染', () => {
+  assert.equal(resolveMenuLocale('zh', { navigatorLang: 'en-US' }), 'zh');
+  assert.equal(resolveMenuLocale('en', { chineseInstalled: true }), 'en');
+  assert.equal(resolveMenuLocale('auto', { chineseInstalled: true, navigatorLang: 'en-US' }), 'zh');
+  assert.equal(resolveMenuLocale('auto', { docLang: 'zh-CN', navigatorLang: 'en-US' }), 'zh');
+  assert.equal(resolveMenuLocale('auto', { chineseInstalled: false, docLang: 'en', navigatorLang: 'en-US' }), 'en');
+
+  const enSpec = buildFileContextMenuItems(
+    {
+      status: 'ok',
+      filePath: 'E:\\docs\\report.pdf',
+      displayName: 'report.pdf',
+      canPreview: true,
+      canOpen: true,
+      canReveal: true,
+      copyContentKind: 'unsupported',
+      openWith: SAMPLE_APPS,
+    },
+    { locale: 'en' }
+  );
+
+  assert.deepEqual(
+    enSpec.items.map((item) => (item.type === 'separator' ? '---' : item.label)),
+    [
+      'Open file',
+      'Open in default app',
+      'Open with',
+      '---',
+      'Save as...',
+      'Copy path',
+      'Copy file contents (text & images only)',
+      'Reveal in File Explorer',
+    ]
+  );
+  assert.equal(enSpec.items[2].submenu[3].label, 'Choose another app...');
 });

@@ -230,11 +230,13 @@ function buildMainWorldBridgeTemplate() {
  *
  * @param {object} [options] 配置项
  * @param {'codex'|'minimal'} [options.preset='codex'] 菜单风格预设
+ * @param {'auto'|'zh'|'en'} [options.lang='auto'] 菜单及提示语言设置
  * @param {boolean} [options.enableCopyPath=false] 仅在 minimal 模式下控制是否附加「复制文件路径」
  * @returns {string} 包含起止标记的自包含 JavaScript 源码
  */
 function generatePreloadInjectionBlock(options = {}) {
   const preset = options.preset === 'minimal' ? 'minimal' : 'codex';
+  const lang = ['zh', 'en', 'auto'].includes(options.lang) ? options.lang : 'auto';
   const enableCopyPath = Boolean(options.enableCopyPath);
   const domMatcherBody = loadPreloadCoreBody('core/dom-matcher.js');
   const menuBuilderBody = loadPreloadCoreBody('core/menu-builder.js');
@@ -256,6 +258,7 @@ function generatePreloadInjectionBlock(options = {}) {
     `    globalThis.__AGY_FILE_MENU_PRELOAD_INSTALLED__ = ${JSON.stringify(PACKAGE_VERSION)};`,
     ``,
     `    const MENU_PRESET = ${JSON.stringify(preset)};`,
+    `    const MENU_LANG = ${JSON.stringify(lang)};`,
     `    const ENABLE_COPY_PATH = ${JSON.stringify(enableCopyPath)};`,
     `    const IPC_INSPECT_TARGET = ${JSON.stringify(IPC_INSPECT_TARGET)};`,
     `    const IPC_EXECUTE_ACTION = ${JSON.stringify(IPC_EXECUTE_ACTION)};`,
@@ -297,12 +300,21 @@ function generatePreloadInjectionBlock(options = {}) {
     `      }`,
     `    }`,
     ``,
+    `    function getActiveLocale() {`,
+    `      return resolveMenuLocale(MENU_LANG, {`,
+    `        chineseInstalled: Boolean(typeof globalThis !== 'undefined' && globalThis.__AGY_TRANSLATE_UNIT__),`,
+    `        docLang: typeof document !== 'undefined' && document.documentElement ? document.documentElement.lang : '',`,
+    `        navigatorLang: typeof navigator !== 'undefined' ? navigator.language : '',`,
+    `      });`,
+    `    }`,
+    ``,
     `    /**`,
     `     * 在页面右下角渲染非侵入式提示条（支持错误、普通通知与成功反馈，使用 Shadow DOM 彻底隔离样式）。`,
     `     */`,
     `    let toastTimer = null;`,
     `    function showToast(toast) {`,
     `      try {`,
+    `        const dict = getMenuDict(getActiveLocale());`,
     `        const HOST_ID = 'agy-file-menu-toast-host';`,
     `        let host = document.getElementById(HOST_ID);`,
     `        if (!host) {`,
@@ -329,7 +341,7 @@ function generatePreloadInjectionBlock(options = {}) {
     `        card.className = 'card ' + kindClass;`,
     `        const titleEl = document.createElement('div');`,
     `        titleEl.className = 'title';`,
-    `        titleEl.textContent = toast.title || '文件操作提示';`,
+    `        titleEl.textContent = toast.title || dict.toastPromptTitle;`,
     `        const detailEl = document.createElement('div');`,
     `        detailEl.className = 'detail';`,
     `        detailEl.textContent = toast.detail || '';`,
@@ -340,7 +352,7 @@ function generatePreloadInjectionBlock(options = {}) {
     `          actions.className = 'actions';`,
     `          const revealBtn = document.createElement('button');`,
     `          revealBtn.type = 'button';`,
-    `          revealBtn.textContent = '在资源管理器中打开';`,
+    `          revealBtn.textContent = dict.toastRevealBtn;`,
     `          revealBtn.addEventListener('click', () => {`,
     `            void electron_1.ipcRenderer.invoke(IPC_EXECUTE_ACTION, { action: 'reveal', filePath: toast.filePath });`,
     `            shadow.innerHTML = '';`,
@@ -364,12 +376,15 @@ function generatePreloadInjectionBlock(options = {}) {
     `      menuBusy = true;`,
     `      let previewTriggered = false;`,
     `      try {`,
+    `        const activeLocale = getActiveLocale();`,
+    `        const dict = getMenuDict(activeLocale);`,
     `        debugLog('Inspect payload:', payload);`,
     `        const inspectResult = await electron_1.ipcRenderer.invoke(IPC_INSPECT_TARGET, payload);`,
     `        debugLog('Inspect result:', inspectResult);`,
     ``,
     `        const menuSpec = buildFileContextMenuItems(inspectResult, {`,
     `          preset: MENU_PRESET,`,
+    `          locale: activeLocale,`,
     `          enableCopyPath: ENABLE_COPY_PATH,`,
     `        });`,
     `        if (menuSpec.mode === 'toast' && menuSpec.toast) {`,
@@ -398,15 +413,15 @@ function generatePreloadInjectionBlock(options = {}) {
     `        if (execResult && !execResult.ok) {`,
     `          showToast({`,
     `            type: 'error',`,
-    `            title: '操作失败',`,
-    `            detail: execResult.message || '未能完成请求的操作',`,
+    `            title: dict.toastOpFailed,`,
+    `            detail: execResult.message || dict.toastOpFailedDetail,`,
     `            filePath: execResult.filePath || actionReq.filePath,`,
     `            suggestReveal: Boolean(execResult.suggestReveal),`,
     `          });`,
     `        } else if (execResult && execResult.ok && !execResult.canceled && execResult.message) {`,
     `          showToast({`,
     `            type: 'success',`,
-    `            title: execResult.action === 'save-as' ? '文件已保存' : '已完成',`,
+    `            title: execResult.action === 'save-as' ? dict.toastFileSaved : dict.toastDone,`,
     `            detail: execResult.message,`,
     `            filePath: execResult.savedPath || execResult.filePath,`,
     `            suggestReveal: Boolean(execResult.suggestReveal),`,

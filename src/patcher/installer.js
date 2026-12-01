@@ -139,6 +139,7 @@ function installPatch(options = {}) {
   const asarPath = path.resolve(options.asarPath);
   const dryRun = Boolean(options.dryRun);
   const preset = options.preset === 'minimal' ? 'minimal' : 'codex';
+  const lang = ['zh', 'en', 'auto'].includes(options.lang) ? options.lang : 'auto';
   const enableCopyPath = Boolean(options.enableCopyPath);
   const extraBlockedExts = Array.isArray(options.extraBlockedExts) ? options.extraBlockedExts : [];
 
@@ -153,7 +154,7 @@ function installPatch(options = {}) {
   const origPreload = readAsarFile(asarPath, TARGET_PRELOAD_PATH, 'utf8');
 
   const mainBlock = generateMainInjectionBlock({ extraBlockedExts });
-  const preloadBlock = generatePreloadInjectionBlock({ preset, enableCopyPath });
+  const preloadBlock = generatePreloadInjectionBlock({ preset, lang, enableCopyPath });
 
   const nextIpc = applyMainInjection(origIpc, mainBlock);
   const nextPreload = applyPreloadInjection(origPreload, preloadBlock);
@@ -211,6 +212,7 @@ function installPatch(options = {}) {
       targetProductVersion: compat.packageVersion,
       backupProductVersion,
       preset,
+      lang,
       enableCopyPath,
       extraBlockedExts,
       coexistedWithChinese: compat.coexistence.chineseLocalizationDetected,
@@ -230,6 +232,7 @@ function installPatch(options = {}) {
     backupProductVersion,
     metaPath,
     preset,
+    lang,
     enableCopyPath,
     targetPackageVersion: compat.packageVersion,
     coexistedWithChinese: compat.coexistence.chineseLocalizationDetected,
