@@ -13,24 +13,21 @@
 
 ## 核心特性
 
-### 向 Codex 对齐的完整右键菜单（v0.3.0 默认）
+### 向 Codex 对齐的完整右键菜单（v0.4.0）
 在聊天回复的蓝色文件链接或本地产物卡片上右键（或聚焦后按 `Shift+F10`）：
-- **打开文件**：触发应用内原生右侧预览，并保持左键单击原有预览习惯。
-- **在默认应用中打开**：直接交给 Windows 默认关联程序（如 `.docx` 由 Word 打开、`.pdf` 由 PDF 阅读器打开），未配置默认应用时自动唤起系统「打开方式」。
-- **打开方式 ▸**：自动探测本机已安装应用（VS Code、Cursor、Notepad++、记事本、Microsoft Edge、Google Chrome），并在底部提供「选择其他应用...」。
-- **另存为...**：调用 Windows 原生保存对话框将生成文件快速导出到指定位置，完成后提示并支持直接定位保存目标。
+- **打开文件**：触发应用内原生右侧预览（保持左键单击原有预览习惯）。
+- **在默认应用中打开**：附带真实系统文件图标，直接交给 Windows 默认关联程序打开；未配置默认应用时自动唤起系统「打开方式」。
+- **打开方式 ▸**：附带真实应用图标，自动探测本机软件（VS Code、Cursor、Trae、Sublime Text、Typora、Notepad++、记事本、Microsoft Word/Excel/PowerPoint、WPS Office、Adobe Acrobat、Edge、Chrome），按文件扩展名智能排序；源码带 `#L10` / `:12:4` 行号时，选择 VS Code / Cursor 自动以 `--goto` 精准跳行！
+- **另存为...**：调用原生保存对话框快速导出；对内部 `.gemini/antigravity/brain` 产物智能默认落到「下载 / 桌面」目录，并记住上次保存目录。
 - **复制路径**：一键复制完整的 Windows 本地路径到系统剪贴板。
 - **复制文件内容**：纯文本/代码/SVG 文件（≤ 5 MiB）直接复制 UTF-8 文本；图片文件（≤ 20 MiB）直接复制位图到剪贴板；不支持的二进制文档明确置灰提示。
 - **在资源管理器中打开**：打开 Windows 文件资源管理器父目录并自动选中该文件，方便直接拖拽或发送。
 
-> 如偏好极简两项菜单（仅「打开文件」「打开文件位置」），安装时添加 `--minimal` 即可切换。
-
-### 安全边界与工程护栏
-- **可执行文件防误触**：对 `.exe`、`.msi`、`.lnk` 等二进制程序彻底隐藏直接打开/打开方式/复制内容项；对 `.cmd`、`.bat`、`.ps1` 等文本脚本禁止直接运行或调起任意打开方式，仅允许通过代码/文本编辑器查看源码及复制内容。
-- **精准同步拦截不误伤**：在 Main World 捕获阶段同步识别 Antigravity 2.0 React 文件芯片与 `data-cos-artifact` 卡片，普通文字/代码块/网页外链/输入框 100% 放行宿主默认菜单（如 `Copy`）。
-- **同名与历史消息防歧义**：优先使用宿主绑定的 `file://` URI；纯相对路径结合消息关联工作区按序解析，同时命中多个候选文件时以子菜单展示完整路径供挑选。
-- **特殊路径与行号锚点**：支持中文、空格、`#` / `%23` 路径，以及 `#L10-L20`、`:12:4` 等代码行号引用精准落盘定位。
-- **与社区汉化工具共存**：使用独立标记区块、独立元数据文件（`.agy_file_menu_meta.json`）与独立备份文件（`app.asar.agy-fcm.bak`），绝不覆盖 `app.asar.bak`，卸载时默认精准剥离自身注入区块，不破坏现有 `antigravity-chinese` 汉化补丁。
+### 安全与国际化的工程护栏
+- **可执行文件防误触**：对 `.exe`、`.msi`、`.lnk` 等二进制程序彻底隐藏预览/打开/打开方式/复制内容；对 `.cmd`、`.bat`、`.ps1` 等文本脚本禁止直接运行或调起任意打开方式，仅允许通过代码/文本编辑器查看源码及复制内容。
+- **中英文双语自动切换**：默认 `--lang auto` 自动检测客户端汉化或系统语言，亦可显式指定 `--lang zh` 或 `--lang en`。
+- **防过时备份陷阱**：客户端上游更新后重装补丁自动刷新纯净备份，跨版本误执行 `uninstall --from-backup` 默认拦截以保护客户端安全。
+- **与社区汉化工具共存**：独立标记区块、独立元数据（`.agy_file_menu_meta.json`）与独立备份（`app.asar.agy-fcm.bak`），卸载默认精准剥离自身注入区块，不破坏 `antigravity-chinese`。
 
 ---
 
@@ -45,14 +42,15 @@ node bin/cli.js doctor
 
 ### 2. 安装或更新（需先完全退出 Antigravity 桌面端）
 ```bash
-# 默认安装 Codex 对齐完整菜单（支持从旧版直接幂等升级）
+# 默认安装 Codex 对齐完整菜单（自动识别中英文语言）
 node bin/cli.js install
+
+# 可选：强制英文或中文菜单
+node bin/cli.js install --lang en
+node bin/cli.js install --lang zh
 
 # 可选：切换为极简两项菜单
 node bin/cli.js install --minimal
-
-# 极简模式下额外启用「复制文件路径」
-node bin/cli.js install --minimal --with-copy-path
 ```
 
 ### 3. 卸载与还原
@@ -60,8 +58,29 @@ node bin/cli.js install --minimal --with-copy-path
 # 精准卸载：仅移除本补丁注入代码，完整保留汉化等其他补丁
 node bin/cli.js uninstall
 
-# 或从独立备份整包还原
+# 或从同版本独立备份整包还原
 node bin/cli.js uninstall --from-backup
+```
+
+---
+
+## 自定义配置（可选）
+
+支持在用户主目录放置 `~/.agy-file-menu.json` 添加私有打开方式应用或额外禁止运行的文件扩展名：
+
+```json
+{
+  "customApps": [
+    {
+      "id": "drawio",
+      "label": "Draw.io",
+      "exePath": "C:\\Program Files\\draw.io\\draw.io.exe",
+      "kind": "viewer",
+      "extensions": [".drawio"]
+    }
+  ],
+  "extraBlockedExts": [".ahk", ".au3"]
+}
 ```
 
 ---
@@ -76,9 +95,6 @@ node bin/cli.js uninstall --from-backup
   ```js
   localStorage.setItem('agyFileMenuDebug', '1')
   ```
-  之后右键聊天区域即可看到 `[AGY-FileMenu:MainWorld]` 与 `[AGY-FileMenu:Preload]` 输出的节点及路径解析详情。
-
----
 
 ---
 

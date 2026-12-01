@@ -140,7 +140,7 @@ function buildTargetMenuItems(target, idPrefix, options, actionMap) {
   // 2. 交由系统默认应用打开
   if (target.canOpen) {
     const id = `${idPrefix}open`;
-    items.push({ id, label: dict.open });
+    items.push({ id, label: dict.open, iconPath: filePath });
     actionMap[id] = { action: 'open', filePath };
     hasPrimaryGroup = true;
   }
@@ -155,7 +155,7 @@ function buildTargetMenuItems(target, idPrefix, options, actionMap) {
       const appId = `${idPrefix}open-with:${appIdx}`;
       const hasLine = Number(target.line) > 0 && (app.id === 'vscode' || app.id === 'cursor');
       const appLabel = hasLine ? `${app.label}${dict.lineSuffix(target.line)}` : app.label;
-      subItems.push({ id: appId, label: appLabel });
+      subItems.push({ id: appId, label: appLabel, iconPath: app.exePath });
       actionMap[appId] = {
         action: 'open-with',
         filePath,

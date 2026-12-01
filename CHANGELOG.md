@@ -2,16 +2,23 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范与语义化版本号（[Semantic Versioning](https://semver.org/lang/zh-CN/)）。
 
+## [0.4.0] - 2026-12-01
+
+### 新增
+- **原生应用与文件图标菜单**：新增 `agy-file-menu:show-menu` 通道，使用 `app.getFileIcon` 为「在默认应用中打开」及「打开方式」子菜单展示真实 Windows 系统图标。
+- **更多 Windows 常用软件与智能排序**：扩展支持 Microsoft Word / Excel / PowerPoint、WPS Office、Adobe Acrobat、Typora、Trae、Sublime Text，并根据文件扩展名优先置顶匹配软件。
+- **用户自定义配置**：支持 `~/.agy-file-menu.json`，可自定义 `customApps` 打开方式与 `extraBlockedExts` 安全黑名单。
+- **源码行号精准跳行**：带 `#L10` / `:12:4` 行号锚点的源码文件，在「打开方式」选择 VS Code 或 Cursor 时自动显示行号并以 `--goto` 精准定位。
+- **智能「另存为」目录**：内部 `.gemini/antigravity/brain` 产物自动默认落入「下载 / 桌面」目录，并记忆同一会话中上次保存的目标目录。
+- **中英文双语自动切换**：新增 `--lang auto|zh|en`（默认 `auto` 自动检测客户端汉化或系统语言）。
+
+### 修复
+- **防过时备份陷阱**：客户端上游自动更新后重装补丁时自动刷新独立备份；执行 `uninstall --from-backup` 时校验备份版本一致性，默认拦截跨版本误还原。
+
 ## [0.3.0] - 2026-12-01
 
 ### 新增
-- 右键菜单默认升级为对齐 **Codex** 风格：
-  - **打开文件**（触发应用内右侧预览）
-  - **在默认应用中打开**（调用 Windows 默认关联应用，缺关联时唤起系统「打开方式」）
-  - **打开方式 ▸**（自动探测本机 VS Code、Cursor、Notepad++、记事本、Microsoft Edge、Google Chrome，并支持「选择其他应用...」）
-  - **另存为...**（原生保存对话框快速导出，完成后支持直接定位保存目标）
-  - **复制路径** / **复制文件内容**（支持 ≤ 5 MiB 文本与 ≤ 20 MiB 图片位图）
-  - **在资源管理器中打开**
+- 右键菜单默认升级为对齐 **Codex** 风格（打开文件 / 在默认应用中打开 / 打开方式 / 另存为 / 复制路径 / 复制文件内容 / 在资源管理器中打开）。
 - CLI `install` 命令新增 `--minimal` 标志，保留首版两项精简菜单兼容模式。
 - 新增 `src/core/open-with.js` 与 `test/open-with.test.js`，强化脚本（仅限编辑器查看源码）与二进制可执行文件安全防护。
 

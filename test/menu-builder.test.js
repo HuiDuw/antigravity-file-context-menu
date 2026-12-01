@@ -239,6 +239,8 @@ test('源码带行号时，打开方式中 VS Code / Cursor 显示行号提示�
   });
   const sub = specZh.items[2].submenu;
   assert.equal(sub[0].label, 'VS Code（第 88 行）');
+  assert.equal(sub[0].iconPath, 'C:\\Code.exe');
+  assert.equal(specZh.items[1].iconPath, 'E:\\src\\main.js');
   assert.equal(sub[1].label, 'Cursor（第 88 行）');
   assert.equal(sub[2].label, '记事本');
   assert.equal(specZh.actionMap['open-with:0'].line, 88);

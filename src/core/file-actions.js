@@ -27,6 +27,9 @@ const SUPPORTED_ACTIONS = new Set([
 const SAFE_EDITOR_BASENAMES = new Set([
   'code.exe',
   'cursor.exe',
+  'trae.exe',
+  'sublime_text.exe',
+  'typora.exe',
   'notepad++.exe',
   'notepad.exe',
 ]);

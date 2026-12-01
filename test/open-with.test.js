@@ -2,7 +2,11 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {
+  loadUserConfig,
   detectInstalledApps,
   getOpenWithAppsForFile,
   supportsGotoJump,
@@ -48,10 +52,10 @@ test('按文件类型过滤「打开方式」候选应用并严守脚本与二�
   assert.deepEqual(svg.apps.map((a) => a.id), ['vscode', 'notepad', 'edge']);
   assert.equal(svg.allowSystemChooser, true);
 
-  // 3. 普通文档提供编辑器列表与系统选择
-  const docx = getOpenWithAppsForFile('E:\\report.docx', {}, installed);
-  assert.deepEqual(docx.apps.map((a) => a.id), ['vscode', 'notepad']);
-  assert.equal(docx.allowSystemChooser, true);
+  // 3. 普通文本/代码文件提供编辑器列表与系统选择
+  const txt = getOpenWithAppsForFile('E:\\notes.txt', {}, installed);
+  assert.deepEqual(txt.apps.map((a) => a.id), ['vscode', 'notepad']);
+  assert.equal(txt.allowSystemChooser, true);
 
   // 4. 文本脚本（.cmd / .ps1）：仅限编辑器查看源码，禁止选择其他应用
   const cmd = getOpenWithAppsForFile('E:\\build.cmd', { isExecutable: true, isTextScript: true }, installed);
@@ -90,4 +94,63 @@ test('VS Code / Cursor 支持 --goto 精准跳行，普通编辑器保持原路�
 
   await launchWithApplication('C:\\notepad.exe', 'E:\\src\\app.js', mockSpawn, { line: 15, column: 2 });
   assert.deepEqual(calls[2].args, ['E:\\src\\app.js']);
+});
+
+test('扩展软件排序（Word/Excel/Markdown/PDF）与用户自定义配置 ~/.agy-file-menu.json', () => {
+  const apps = [
+    { id: 'vscode', label: 'VS Code', exePath: 'C:\\Code.exe', kind: 'editor' },
+    { id: 'typora', label: 'Typora', exePath: 'C:\\Typora.exe', kind: 'editor' },
+    { id: 'word', label: 'Microsoft Word', exePath: 'C:\\WINWORD.EXE', kind: 'office' },
+    { id: 'excel', label: 'Microsoft Excel', exePath: 'C:\\EXCEL.EXE', kind: 'office' },
+    { id: 'wps', label: 'WPS Office', exePath: 'C:\\ksolaunch.exe', kind: 'office' },
+    { id: 'acrobat', label: 'Adobe Acrobat', exePath: 'C:\\Acrobat.exe', kind: 'viewer' },
+    { id: 'edge', label: 'Microsoft Edge', exePath: 'C:\\msedge.exe', kind: 'browser' },
+    { id: 'custom-draw', label: 'Draw.io', exePath: 'C:\\drawio.exe', kind: 'viewer', extensions: ['.drawio'] },
+  ];
+
+  assert.deepEqual(
+    getOpenWithAppsForFile('E:\\report.docx', {}, apps).apps.map((a) => a.id),
+    ['word', 'wps']
+  );
+  assert.deepEqual(
+    getOpenWithAppsForFile('E:\\data.xlsx', {}, apps).apps.map((a) => a.id),
+    ['excel', 'wps']
+  );
+  assert.deepEqual(
+    getOpenWithAppsForFile('E:\\doc.pdf', {}, apps).apps.map((a) => a.id),
+    ['acrobat', 'wps', 'edge']
+  );
+  assert.deepEqual(
+    getOpenWithAppsForFile('E:\\notes.md', {}, apps).apps.map((a) => a.id),
+    ['typora', 'vscode', 'wps']
+  );
+  assert.equal(
+    getOpenWithAppsForFile('E:\\arch.drawio', {}, apps).apps[0].id,
+    'custom-draw'
+  );
+
+  // 测试 loadUserConfig 读取 ~/.agy-file-menu.json（有效配置与缺失配置）
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-cfg-'));
+  try {
+    assert.deepEqual(loadUserConfig(fs, tmpHome), { customApps: [], extraBlockedExts: [] });
+
+    const fakeApp = path.join(tmpHome, 'MyTool.exe');
+    fs.writeFileSync(fakeApp, 'exe');
+    fs.writeFileSync(
+      path.join(tmpHome, '.agy-file-menu.json'),
+      JSON.stringify({
+        customApps: [{ id: 'mytool', label: 'My Tool', exePath: fakeApp, kind: 'editor', extensions: ['.log'] }],
+        extraBlockedExts: ['.jar', '.PY'],
+      })
+    );
+
+    const cfg = loadUserConfig(fs, tmpHome);
+    assert.equal(cfg.customApps.length, 1);
+    assert.deepEqual(cfg.extraBlockedExts, ['.jar', '.py']);
+
+    const merged = detectInstalledApps(fs, {}, cfg.customApps);
+    assert.equal(merged.some((a) => a.id === 'mytool'), true);
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });

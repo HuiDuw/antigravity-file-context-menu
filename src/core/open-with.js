@@ -1,18 +1,72 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { BROWSER_PREVIEW_EXTENSIONS, TEXT_COPY_EXTENSIONS } = require('../constants');
+const {
+  BROWSER_PREVIEW_EXTENSIONS,
+  TEXT_COPY_EXTENSIONS,
+  OFFICE_WORD_EXTENSIONS,
+  OFFICE_EXCEL_EXTENSIONS,
+  OFFICE_PPT_EXTENSIONS,
+  MARKDOWN_EXTENSIONS,
+  USER_CONFIG_FILENAME,
+} = require('../constants');
 
 /**
- * 在 Windows 常见安装目录探测可用的本地应用（编辑器与浏览器）。
+ * 读取用户级可选配置文件 `~/.agy-file-menu.json`。
+ * 文件不存在或 JSON 格式错误时静默返回空配置，绝不阻断宿主或右键功能。
+ *
+ * @param {object} [customFs] 可选 fs 适配器
+ * @param {string} [customHomeDir] 可选用户主目录
+ * @returns {{ customApps: Array<object>, extraBlockedExts: string[] }}
+ */
+function loadUserConfig(customFs, customHomeDir) {
+  const fsMod = customFs || fs;
+  const home = customHomeDir || os.homedir();
+  const empty = { customApps: [], extraBlockedExts: [] };
+  if (!home) return empty;
+
+  const configPath = path.join(home, USER_CONFIG_FILENAME);
+  try {
+    if (!fsMod.existsSync(configPath)) return empty;
+    const parsed = JSON.parse(fsMod.readFileSync(configPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return empty;
+
+    const customApps = Array.isArray(parsed.customApps)
+      ? parsed.customApps
+          .filter((item) => item && typeof item.label === 'string' && typeof item.exePath === 'string')
+          .map((item, idx) => ({
+            id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `custom-${idx}`,
+            label: item.label.trim(),
+            exePath: item.exePath.trim(),
+            kind: ['editor', 'office', 'viewer', 'browser'].includes(item.kind) ? item.kind : 'editor',
+            extensions: Array.isArray(item.extensions)
+              ? item.extensions.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
+              : null,
+          }))
+      : [];
+
+    const extraBlockedExts = Array.isArray(parsed.extraBlockedExts)
+      ? parsed.extraBlockedExts.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
+      : [];
+
+    return { customApps, extraBlockedExts };
+  } catch (_) {
+    return empty;
+  }
+}
+
+/**
+ * 在 Windows 常见安装目录探测可用的本地应用，并合并用户自定义配置。
  *
  * @param {object} [customFs] 可选 fs 适配器（测试用）
  * @param {object} [customEnv] 可选环境变量对象（测试用）
- * @returns {Array<{ id: string, label: string, exePath: string, kind: 'editor'|'browser' }>}
+ * @param {Array<object>} [customApps] 用户自定义应用列表
+ * @returns {Array<{ id: string, label: string, exePath: string, kind: string, extensions?: string[]|null }>}
  */
-function detectInstalledApps(customFs, customEnv) {
+function detectInstalledApps(customFs, customEnv, customApps = []) {
   const fsMod = customFs || fs;
   const env = customEnv || process.env;
   const localAppData = env.LOCALAPPDATA || '';
@@ -40,6 +94,33 @@ function detectInstalledApps(customFs, customEnv) {
       ],
     },
     {
+      id: 'trae',
+      label: 'Trae',
+      kind: 'editor',
+      candidates: [
+        localAppData ? path.win32.join(localAppData, 'Programs', 'Trae', 'Trae.exe') : '',
+        path.win32.join(programFiles, 'Trae', 'Trae.exe'),
+      ],
+    },
+    {
+      id: 'sublime',
+      label: 'Sublime Text',
+      kind: 'editor',
+      candidates: [
+        path.win32.join(programFiles, 'Sublime Text', 'sublime_text.exe'),
+        path.win32.join(programFiles, 'Sublime Text 3', 'sublime_text.exe'),
+      ],
+    },
+    {
+      id: 'typora',
+      label: 'Typora',
+      kind: 'editor',
+      candidates: [
+        path.win32.join(programFiles, 'Typora', 'Typora.exe'),
+        localAppData ? path.win32.join(localAppData, 'Programs', 'Typora', 'Typora.exe') : '',
+      ],
+    },
+    {
       id: 'notepadpp',
       label: 'Notepad++',
       kind: 'editor',
@@ -54,6 +135,51 @@ function detectInstalledApps(customFs, customEnv) {
       kind: 'editor',
       candidates: [
         path.win32.join(systemRoot, 'System32', 'notepad.exe'),
+      ],
+    },
+    {
+      id: 'word',
+      label: 'Microsoft Word',
+      kind: 'office',
+      candidates: [
+        path.win32.join(programFiles, 'Microsoft Office', 'root', 'Office16', 'WINWORD.EXE'),
+        path.win32.join(programFilesX86, 'Microsoft Office', 'root', 'Office16', 'WINWORD.EXE'),
+      ],
+    },
+    {
+      id: 'excel',
+      label: 'Microsoft Excel',
+      kind: 'office',
+      candidates: [
+        path.win32.join(programFiles, 'Microsoft Office', 'root', 'Office16', 'EXCEL.EXE'),
+        path.win32.join(programFilesX86, 'Microsoft Office', 'root', 'Office16', 'EXCEL.EXE'),
+      ],
+    },
+    {
+      id: 'powerpoint',
+      label: 'Microsoft PowerPoint',
+      kind: 'office',
+      candidates: [
+        path.win32.join(programFiles, 'Microsoft Office', 'root', 'Office16', 'POWERPNT.EXE'),
+        path.win32.join(programFilesX86, 'Microsoft Office', 'root', 'Office16', 'POWERPNT.EXE'),
+      ],
+    },
+    {
+      id: 'wps',
+      label: 'WPS Office',
+      kind: 'office',
+      candidates: [
+        localAppData ? path.win32.join(localAppData, 'Kingsoft', 'WPS Office', 'ksolaunch.exe') : '',
+        path.win32.join(programFilesX86, 'Kingsoft', 'WPS Office', 'ksolaunch.exe'),
+      ],
+    },
+    {
+      id: 'acrobat',
+      label: 'Adobe Acrobat',
+      kind: 'viewer',
+      candidates: [
+        path.win32.join(programFiles, 'Adobe', 'Acrobat DC', 'Acrobat', 'Acrobat.exe'),
+        path.win32.join(programFilesX86, 'Adobe', 'Acrobat Reader DC', 'Reader', 'AcroRd32.exe'),
       ],
     },
     {
@@ -78,6 +204,8 @@ function detectInstalledApps(customFs, customEnv) {
   ];
 
   const found = [];
+  const seenIds = new Set();
+
   for (const spec of specs) {
     for (const candidate of spec.candidates) {
       if (!candidate) continue;
@@ -89,6 +217,7 @@ function detectInstalledApps(customFs, customEnv) {
             exePath: candidate,
             kind: spec.kind,
           });
+          seenIds.add(spec.id);
           break;
         }
       } catch (_) {
@@ -96,11 +225,23 @@ function detectInstalledApps(customFs, customEnv) {
       }
     }
   }
+
+  // 合并用户自定义应用（存在才收录）
+  for (const custom of Array.isArray(customApps) ? customApps : []) {
+    if (!custom || !custom.exePath || seenIds.has(custom.id)) continue;
+    try {
+      if (fsMod.existsSync(custom.exePath)) {
+        found.push(custom);
+        seenIds.add(custom.id);
+      }
+    } catch (_) {}
+  }
+
   return found;
 }
 
 /**
- * 根据目标文件属性筛选安全的「打开方式」候选应用列表与是否允许系统「选择其他应用」。
+ * 按扩展名从已安装应用中过滤并智能排序安全可用的「打开方式」候选列表。
  *
  * @param {string} filePath 本地文件路径
  * @param {object} [fileMeta] 文件元信息 { isDirectory, isExecutable, isTextScript }
@@ -118,7 +259,7 @@ function getOpenWithAppsForFile(filePath, fileMeta = {}, installedApps = []) {
     return { apps: [], allowSystemChooser: false };
   }
 
-  // 文本脚本仅允许通过编辑器查看源码，禁止使用浏览器或系统「选择其他应用」运行
+  // 文本脚本仅允许通过编辑器查看源码，禁止使用非编辑器或系统「选择其他应用」运行
   if (isTextScript) {
     return {
       apps: apps.filter((a) => a.kind === 'editor'),
@@ -127,26 +268,55 @@ function getOpenWithAppsForFile(filePath, fileMeta = {}, installedApps = []) {
   }
 
   const ext = path.win32.extname(String(filePath || '')).toLowerCase();
-  const isBrowserPreviewable = BROWSER_PREVIEW_EXTENSIONS.has(ext);
-  const isTextLike = TEXT_COPY_EXTENSIONS.has(ext);
-
-  if (isBrowserPreviewable) {
-    const browsers = apps.filter((a) => a.kind === 'browser');
-    if (isTextLike) {
-      const editors = apps.filter((a) => a.kind === 'editor');
-      return {
-        apps: [...editors, ...browsers],
-        allowSystemChooser: true,
-      };
+  const deduped = [];
+  const pushApp = (app) => {
+    if (app && !deduped.some((x) => x.id === app.id)) {
+      deduped.push(app);
     }
-    return {
-      apps: browsers,
-      allowSystemChooser: true,
-    };
+  };
+
+  // 1. 若有显式声明匹配该扩展名的自定义应用，最优先推荐
+  for (const app of apps) {
+    if (Array.isArray(app.extensions) && app.extensions.includes(ext)) {
+      pushApp(app);
+    }
+  }
+
+  const byId = (ids) => {
+    for (const id of ids) {
+      const hit = apps.find((a) => a.id === id);
+      if (hit) pushApp(hit);
+    }
+  };
+
+  // 2. Office / Markdown / PDF / 网页 / 普通文本分流排序
+  if (OFFICE_WORD_EXTENSIONS.has(ext)) {
+    byId(['word', 'wps']);
+  } else if (OFFICE_EXCEL_EXTENSIONS.has(ext)) {
+    byId(['excel', 'wps']);
+    if (ext === '.csv') {
+      apps.filter((a) => a.kind === 'editor').forEach(pushApp);
+    }
+  } else if (OFFICE_PPT_EXTENSIONS.has(ext)) {
+    byId(['powerpoint', 'wps']);
+  } else if (MARKDOWN_EXTENSIONS.has(ext)) {
+    byId(['typora']);
+    apps.filter((a) => a.kind === 'editor').forEach(pushApp);
+    byId(['wps']);
+  } else if (ext === '.pdf') {
+    byId(['acrobat', 'wps']);
+    apps.filter((a) => a.kind === 'browser').forEach(pushApp);
+  } else if (BROWSER_PREVIEW_EXTENSIONS.has(ext)) {
+    if (TEXT_COPY_EXTENSIONS.has(ext)) {
+      apps.filter((a) => a.kind === 'editor').forEach(pushApp);
+    }
+    apps.filter((a) => a.kind === 'browser').forEach(pushApp);
+  } else {
+    apps.filter((a) => a.kind === 'editor').forEach(pushApp);
   }
 
   return {
-    apps: apps.filter((a) => a.kind === 'editor'),
+    apps: deduped,
     allowSystemChooser: true,
   };
 }
@@ -209,6 +379,7 @@ function launchWithApplication(exePath, filePath, spawnFn, options = {}) {
 }
 
 module.exports = {
+  loadUserConfig,
   detectInstalledApps,
   getOpenWithAppsForFile,
   supportsGotoJump,

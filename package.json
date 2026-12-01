@@ -1,6 +1,6 @@
 {
   "name": "antigravity-file-context-menu",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "为 Windows 桌面版 Google Antigravity 聊天消息与产物卡片提供本地文件原生右键菜单（打开文件 / 打开文件位置）",
   "license": "MIT",
   "author": "HuiDuw",

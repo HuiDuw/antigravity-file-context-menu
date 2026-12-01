@@ -4,7 +4,7 @@
  * 项目核心常量、注入标记与安全策略定义。
  */
 
-const PACKAGE_VERSION = '0.3.0';
+const PACKAGE_VERSION = '0.4.0';
 
 // 独立注入起止标记（与社区汉化等补丁互不干扰）
 const MAIN_MARKER_START = '// --- Antigravity File ContextMenu Main Injection Start ---';
@@ -15,9 +15,11 @@ const PRELOAD_MARKER_END = '// --- Antigravity File ContextMenu Preload Injectio
 // IPC 通道名（仅本地窗口可用，远程 SSH 窗口在主进程拦截）
 const IPC_INSPECT_TARGET = 'agy-file-menu:inspect-target';
 const IPC_EXECUTE_ACTION = 'agy-file-menu:execute-action';
+const IPC_SHOW_ICON_MENU = 'agy-file-menu:show-menu';
 
-// 独立元数据与独立备份后缀，绝不覆盖社区汉化的 app.asar.bak
+// 独立元数据、用户自定义配置与独立备份后缀
 const META_FILENAME = '.agy_file_menu_meta.json';
+const USER_CONFIG_FILENAME = '.agy-file-menu.json';
 const BACKUP_SUFFIX = '.agy-fcm.bak';
 
 // ASAR 内目标文件路径（统一使用 POSIX 风格相对路径）
@@ -158,6 +160,12 @@ const BROWSER_PREVIEW_EXTENSIONS = new Set([
   '.gif',
 ]);
 
+// Office 与 Markdown 文档扩展名分组（用于「打开方式」智能排序）
+const OFFICE_WORD_EXTENSIONS = new Set(['.doc', '.docx', '.rtf', '.odt']);
+const OFFICE_EXCEL_EXTENSIONS = new Set(['.xls', '.xlsx', '.xlsm', '.csv']);
+const OFFICE_PPT_EXTENSIONS = new Set(['.ppt', '.pptx']);
+const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown', '.mdx']);
+
 // 复制文件内容体积安全上限
 const MAX_COPY_TEXT_BYTES = 5 * 1024 * 1024;
 const MAX_COPY_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -186,7 +194,9 @@ module.exports = {
   PRELOAD_MARKER_END,
   IPC_INSPECT_TARGET,
   IPC_EXECUTE_ACTION,
+  IPC_SHOW_ICON_MENU,
   META_FILENAME,
+  USER_CONFIG_FILENAME,
   BACKUP_SUFFIX,
   TARGET_IPC_HANDLERS_PATH,
   TARGET_PRELOAD_PATH,
@@ -195,6 +205,10 @@ module.exports = {
   TEXT_COPY_EXTENSIONS,
   IMAGE_COPY_EXTENSIONS,
   BROWSER_PREVIEW_EXTENSIONS,
+  OFFICE_WORD_EXTENSIONS,
+  OFFICE_EXCEL_EXTENSIONS,
+  OFFICE_PPT_EXTENSIONS,
+  MARKDOWN_EXTENSIONS,
   MAX_COPY_TEXT_BYTES,
   MAX_COPY_IMAGE_BYTES,
   NON_LOCAL_PROTOCOLS,
