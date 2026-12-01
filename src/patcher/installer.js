@@ -20,6 +20,21 @@ const {
 } = require('../constants');
 
 /**
+ * 安全读取指定 ASAR 包内 package.json 的产品版本号，读取失败返回 null。
+ *
+ * @param {string} asarPath ASAR 文件路径
+ * @returns {string|null}
+ */
+function readAsarProductVersion(asarPath) {
+  try {
+    const pkg = JSON.parse(readAsarFile(asarPath, 'package.json', 'utf8'));
+    return (pkg && typeof pkg.version === 'string' && pkg.version.trim()) ? pkg.version.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * 使用 Node vm.Script 校验 JavaScript 源码语法（不执行代码），确保零语法错误后再写入 ASAR。
  *
  * @param {string} code JS 源码
@@ -150,12 +165,26 @@ function installPatch(options = {}) {
   const backupPath = `${asarPath}${BACKUP_SUFFIX}`;
   const metaPath = path.join(path.dirname(asarPath), META_FILENAME);
   let backupCreated = false;
+  let backupRefreshed = false;
+  let backupAction = 'kept';
+  let backupProductVersion = compat.packageVersion || null;
 
   if (!dryRun) {
-    // 仅在独立备份尚不存在时创建，绝不覆盖社区汉化的 app.asar.bak
+    // 若独立备份不存在，直接创建；若已存在但当前包是上游更新后的未打补丁全新版本且版本不同，则刷新备份避免过时
+    const targetIsClean = !compat.patchState.mainInstalled && !compat.patchState.preloadInstalled;
     if (!fs.existsSync(backupPath)) {
       fs.copyFileSync(asarPath, backupPath);
       backupCreated = true;
+      backupAction = 'created';
+    } else {
+      const oldBackupVersion = readAsarProductVersion(backupPath);
+      if (targetIsClean && (!oldBackupVersion || (compat.packageVersion && oldBackupVersion !== compat.packageVersion))) {
+        fs.copyFileSync(asarPath, backupPath);
+        backupRefreshed = true;
+        backupAction = 'refreshed';
+      } else {
+        backupProductVersion = oldBackupVersion || backupProductVersion;
+      }
     }
 
     rewriteAsarFiles(
@@ -180,6 +209,7 @@ function installPatch(options = {}) {
       version: PACKAGE_VERSION,
       installedAt: new Date().toISOString(),
       targetProductVersion: compat.packageVersion,
+      backupProductVersion,
       preset,
       enableCopyPath,
       extraBlockedExts,
@@ -195,6 +225,9 @@ function installPatch(options = {}) {
     asarPath,
     backupPath,
     backupCreated,
+    backupRefreshed,
+    backupAction,
+    backupProductVersion,
     metaPath,
     preset,
     enableCopyPath,
@@ -217,12 +250,20 @@ function uninstallPatch(options = {}) {
   const asarPath = path.resolve(options.asarPath);
   const fromBackup = Boolean(options.fromBackup);
   const dryRun = Boolean(options.dryRun);
+  const force = Boolean(options.force);
   const backupPath = `${asarPath}${BACKUP_SUFFIX}`;
   const metaPath = path.join(path.dirname(asarPath), META_FILENAME);
 
   if (fromBackup) {
     if (!fs.existsSync(backupPath)) {
       throw new Error(`未找到独立备份文件: ${backupPath}`);
+    }
+    const currentVersion = readAsarProductVersion(asarPath);
+    const backupVersion = readAsarProductVersion(backupPath);
+    if (currentVersion && backupVersion && currentVersion !== backupVersion && !force) {
+      throw new Error(
+        `备份版本 (${backupVersion}) 与当前客户端版本 (${currentVersion}) 不一致，已拦截整包还原以防客户端无法启动。请改用不带 --from-backup 的精准卸载，或加 --force 强制还原`
+      );
     }
     if (!dryRun) {
       fs.copyFileSync(backupPath, asarPath);
@@ -236,6 +277,8 @@ function uninstallPatch(options = {}) {
       dryRun,
       asarPath,
       backupPath,
+      currentVersion,
+      backupVersion,
     };
   }
 
@@ -274,6 +317,7 @@ function uninstallPatch(options = {}) {
 }
 
 module.exports = {
+  readAsarProductVersion,
   assertValidJsSyntax,
   applyMainInjection,
   applyPreloadInjection,

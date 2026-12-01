@@ -182,7 +182,13 @@ function runInstall(flags) {
   console.log(`菜单风格   : ${res.preset === 'minimal' ? '精简两项模式 (minimal)' : 'Codex 对齐完整菜单 (codex)'}`);
   console.log(`汉化共存   : ${res.coexistedWithChinese ? '已保留现有汉化补丁' : '纯净目标'}`);
   if (!res.dryRun) {
-    console.log(`独立备份   : ${res.backupCreated ? `已新建 ${res.backupPath}` : `保留已有 ${res.backupPath}`}`);
+    const backupText =
+      res.backupAction === 'created'
+        ? `已新建 ${res.backupPath}`
+        : res.backupAction === 'refreshed'
+          ? `已随新版本 (${res.backupProductVersion || '未知'}) 刷新 ${res.backupPath}`
+          : `保留已有 ${res.backupPath}`;
+    console.log(`独立备份   : ${backupText}`);
     console.log('提示：重启 Antigravity 桌面端即可生效。');
   }
 }
@@ -201,6 +207,7 @@ function runUninstall(flags) {
     asarPath: loc.asarPath,
     fromBackup: flags.fromBackup,
     dryRun: flags.dryRun,
+    force: flags.force,
   });
 
   if (flags.json) {

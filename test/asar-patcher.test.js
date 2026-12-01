@@ -20,8 +20,9 @@ const { buildMainWorldBridgeTemplate } = require('../src/runtime/preload-runtime
  * 在临时目录中构建包含模拟宿主代码、SHA256 integrity 与模拟汉化补丁的测试 ASAR。
  */
 function buildMockAsar(asarPath, options = {}) {
+  const version = options.version || '2.36.0';
   const pkgBuf = Buffer.from(
-    JSON.stringify({ name: 'antigravity', productName: 'Antigravity', version: '2.36.0' }),
+    JSON.stringify({ name: 'antigravity', productName: 'Antigravity', version }),
     'utf8'
   );
 
@@ -178,6 +179,43 @@ test('锚点漂移检测：缺少 registerIpcHandlers 返回锚点时拒绝写�
     const compat = inspectAsarCompatibility(asarPath);
     assert.equal(compat.compatible, false);
     assert.throws(() => installPatch({ asarPath }), /兼容性检查未通过/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('防过时备份陷阱：上游自动更新到新版本后重装补丁自动刷新备份；跨版本 --from-backup 还原默认拦截', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-stale-'));
+  try {
+    const asarPath = path.join(tmpDir, 'app.asar');
+    const backupPath = `${asarPath}.agy-fcm.bak`;
+
+    // 1. 先在 2.36.0 安装补丁，生成 2.36.0 备份
+    buildMockAsar(asarPath, { version: '2.36.0' });
+    const first = installPatch({ asarPath });
+    assert.equal(first.backupAction, 'created');
+    assert.equal(first.backupProductVersion, '2.36.0');
+
+    // 2. 模拟上游自动升级：app.asar 被替换为全新未打补丁的 2.38.0
+    buildMockAsar(asarPath, { version: '2.38.0' });
+
+    // 2a. 在刷新之前若直接误操作 --from-backup，应拦截跨版本还原
+    assert.throws(() => uninstallPatch({ asarPath, fromBackup: true }), /不一致/);
+
+    // 2b. 对 2.38.0 重新安装补丁时，检测到当前包纯净且版本变更，自动刷新备份为 2.38.0
+    const upgraded = installPatch({ asarPath });
+    assert.equal(upgraded.backupAction, 'refreshed');
+    assert.equal(upgraded.backupRefreshed, true);
+    assert.equal(upgraded.backupProductVersion, '2.38.0');
+    const backupPkg = JSON.parse(readAsarFile(backupPath, 'package.json', 'utf8'));
+    assert.equal(backupPkg.version, '2.38.0');
+
+    // 3. 若备份强行被替换成旧版，传 force: true 才允许强制还原
+    buildMockAsar(backupPath, { version: '2.36.0' });
+    assert.throws(() => uninstallPatch({ asarPath, fromBackup: true }), /不一致/);
+    const forced = uninstallPatch({ asarPath, fromBackup: true, force: true });
+    assert.equal(forced.ok, true);
+    assert.equal(JSON.parse(readAsarFile(asarPath, 'package.json', 'utf8')).version, '2.36.0');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
