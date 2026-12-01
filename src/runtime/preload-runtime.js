@@ -166,6 +166,8 @@ function buildMainWorldBridgeTemplate() {
     `        rawUri: hit.rawUri || '',`,
     `        rawPath: hit.rawPath || '',`,
     `        displayText: hit.displayText || '',`,
+    `        line: hit.line || null,`,
+    `        column: hit.column || null,`,
     `        workingDirs: (hit.workingDirs || []).concat(fallbackDirs),`,
     `        artifactDirs: hit.artifactDirs || [],`,
     `        sourceType: hit.sourceType || 'link',`,

@@ -421,6 +421,8 @@ function extractFromReactFiber(startEl) {
     workingDirs: [],
     artifactDirs: [],
     matchedFiberKeys: [],
+    line: null,
+    column: null,
     hitNode: null,
   };
   if (!startEl || startEl.nodeType !== 1) {
@@ -467,6 +469,14 @@ function extractFromReactFiber(startEl) {
       }
 
       const kl = k.toLowerCase();
+      if (typeof v === 'number' && collectFiles && Number.isInteger(v) && v > 0) {
+        if ((kl === 'line' || kl === 'startline' || kl === 'linenumber') && !result.line) {
+          result.line = v;
+        } else if ((kl === 'column' || kl === 'startcolumn' || kl === 'col') && !result.column) {
+          result.column = v;
+        }
+        continue;
+      }
       if (typeof v === 'string') {
         const s = v.trim();
         if (!s || s.length > 512 || /[\r\n]/.test(s)) continue;
@@ -694,6 +704,8 @@ function extractSyncTargetWithFiber(element) {
     rawUri,
     rawPath,
     displayText,
+    line: fiberInfo.line || null,
+    column: fiberInfo.column || null,
     workingDirs: fiberInfo.workingDirs,
     artifactDirs: fiberInfo.artifactDirs,
     needsMainWorldProbe: false,
@@ -702,6 +714,8 @@ function extractSyncTargetWithFiber(element) {
       matchedBy: hasConcreteLocalRef ? (explicit.rawUri || explicit.rawPath ? 'dom-attr' : 'react-fiber') : 'relative-with-cwd',
       rawUri,
       rawPath,
+      line: fiberInfo.line || null,
+      column: fiberInfo.column || null,
       workingDirs: fiberInfo.workingDirs,
       matchedFiberKeys: fiberInfo.matchedFiberKeys,
     },

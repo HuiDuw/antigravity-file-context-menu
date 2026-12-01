@@ -98,6 +98,34 @@ function parseLineColInfo(lineInfo) {
 }
 
 /**
+ * 从界面展示文本中兜底提取括号或冒号形式的行号/列号（例如 `installer.js (L123-L160)`、`app.ts (Line 42)`）。
+ *
+ * @param {string} displayText 展示文本
+ * @returns {{ line: number|null, column: number|null }}
+ */
+function extractLineColFromDisplayText(displayText) {
+  if (!displayText || typeof displayText !== 'string') {
+    return { line: null, column: null };
+  }
+  const s = displayText.trim();
+  const parenMatch = s.match(/[(（]\s*(?:L|Line\s*)(\d+)(?:C(\d+))?(?:\s*[-–~]\s*L?\d+(?:C\d+)?)?\s*[)）]/i);
+  if (parenMatch && Number(parenMatch[1]) > 0) {
+    return {
+      line: Number(parenMatch[1]),
+      column: parenMatch[2] && Number(parenMatch[2]) > 0 ? Number(parenMatch[2]) : null,
+    };
+  }
+  const endColonMatch = s.match(/:(\d+)(?::(\d+))?$/);
+  if (endColonMatch && Number(endColonMatch[1]) > 0) {
+    return {
+      line: Number(endColonMatch[1]),
+      column: endColonMatch[2] && Number(endColonMatch[2]) > 0 ? Number(endColonMatch[2]) : null,
+    };
+  }
+  return { line: null, column: null };
+}
+
+/**
  * 安全解码 URL 编码片段；若包含非法 % 序列则回退原样，避免抛出 URIError。
  *
  * @param {string} text 待解码字符串
@@ -452,14 +480,23 @@ function resolveTargetCandidate(payload, customFs) {
     }
   }
 
+  const fallbackLineCol = {
+    line: (Number(input.line) > 0 ? Number(input.line) : null) || extractLineColFromDisplayText(input.displayText).line,
+    column: (Number(input.column) > 0 ? Number(input.column) : null) || extractLineColFromDisplayText(input.displayText).column,
+  };
+
   if (directCandidates.length > 0) {
     let firstFailure = null;
     for (const cand of directCandidates) {
       const check = inspectDiskPath(cand.path, fsOps);
       if (check.state === 'ok') {
+        const mergedLineCol = {
+          line: cand.line || fallbackLineCol.line,
+          column: cand.line ? cand.column : fallbackLineCol.column,
+        };
         return {
           status: 'ok',
-          ...buildResolvedFileEntry(cand.path, check, input, fsOps, cand),
+          ...buildResolvedFileEntry(cand.path, check, input, fsOps, mergedLineCol),
           sourceType: input.sourceType || 'link',
         };
       }
@@ -529,7 +566,11 @@ function resolveTargetCandidate(payload, customFs) {
   for (const candidate of candidatePaths) {
     const check = inspectDiskPath(candidate, fsOps);
     if (check.state === 'ok') {
-      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps, relLineCol));
+      const mergedRelLineCol = {
+        line: relLineCol.line || fallbackLineCol.line,
+        column: relLineCol.line ? relLineCol.column : fallbackLineCol.column,
+      };
+      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps, mergedRelLineCol));
     } else if (!firstError || check.state === 'no_access') {
       firstError = { candidate, check };
     }
@@ -568,6 +609,7 @@ module.exports = {
   isNonLocalProtocol,
   stripLineColAnchor,
   parseLineColInfo,
+  extractLineColFromDisplayText,
   fileUriToLocalPath,
   isWindowsAbsolutePath,
   normalizeLocalPath,

@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
   stripLineColAnchor,
   parseLineColInfo,
+  extractLineColFromDisplayText,
   fileUriToLocalPath,
   isExecutablePath,
   resolveTargetCandidate,
@@ -110,6 +111,23 @@ test('用例 04：特殊路径（中文、空格、#、%23）与带行号锚点�
     assert.equal(res2.line, 25);
     assert.equal(res2.column, 8);
     assert.deepEqual(parseLineColInfo('L18C4-L20'), { line: 18, column: 4 });
+
+    // 情况 3：URI 不带锚点，但展示文本含 (L123-L160) 或传入 React line 属性时，仍能兜底提取行号
+    assert.deepEqual(extractLineColFromDisplayText('installer.js (L123-L160)'), { line: 123, column: null });
+    const resFromDisplay = resolveTargetCandidate({
+      rawUri: `file:///${specialFile.replace(/\\/g, '/').replace(/#/g, '%23')}`,
+      displayText: '需求 #2 报告.md (L123-L160)',
+    });
+    assert.equal(resFromDisplay.status, 'ok');
+    assert.equal(resFromDisplay.line, 123);
+
+    const resFromProps = resolveTargetCandidate({
+      rawPath: specialFile,
+      line: 77,
+      column: 9,
+    });
+    assert.equal(resFromProps.line, 77);
+    assert.equal(resFromProps.column, 9);
 
     // 剥离函数单测：路径本身含 # 时不应被截断
     assert.deepEqual(stripLineColAnchor('E:\\需求#1\\报告.md#L12-L30'), {

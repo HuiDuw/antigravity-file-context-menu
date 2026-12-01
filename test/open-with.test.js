@@ -7,6 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   loadUserConfig,
+  findExeInPathEnv,
+  findExeInWindowsRegistry,
   detectInstalledApps,
   getOpenWithAppsForFile,
   supportsGotoJump,
@@ -152,5 +154,53 @@ test('扩展软件排序（Word/Excel/Markdown/PDF）与用户自定义配置 ~/
     assert.equal(merged.some((a) => a.id === 'mytool'), true);
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('支持通过 PATH 环境变量与 Windows 注册表 App Paths 探测非 C 盘编辑器', () => {
+  const customDiskFiles = new Set([
+    'D:\\Program Files\\Microsoft VS Code\\Code.exe',
+    'E:\\Apps\\Cursor\\Cursor.exe',
+  ]);
+  const mockFs = { existsSync: (p) => customDiskFiles.has(p) };
+
+  // 1. PATH 反查上级目录 GUI 主程序
+  assert.equal(
+    findExeInPathEnv(['Code.exe'], { PATH: 'C:\\Windows\\System32;D:\\Program Files\\Microsoft VS Code\\bin' }, mockFs),
+    'D:\\Program Files\\Microsoft VS Code\\Code.exe'
+  );
+
+  // 2. 注册表 App Paths 查询
+  const regHit = findExeInWindowsRegistry(['Cursor.exe'], mockFs, (key) => {
+    if (key.includes('HKCU') && key.endsWith('Cursor.exe')) {
+      return '    (Default)    REG_SZ    "E:\\Apps\\Cursor\\Cursor.exe"\r\n';
+    }
+    throw new Error('not found');
+  });
+  assert.equal(regHit, 'E:\\Apps\\Cursor\\Cursor.exe');
+
+  // 3. 联合探测同时命中 D 盘 PATH 与 E 盘注册表
+  const detected = detectInstalledApps(
+    mockFs,
+    { PATH: 'D:\\Program Files\\Microsoft VS Code\\bin' },
+    [],
+    {
+      regQueryFn: (key) => {
+        if (key.endsWith('Cursor.exe')) {
+          return '    (Default)    REG_SZ    E:\\Apps\\Cursor\\Cursor.exe\r\n';
+        }
+        throw new Error('not found');
+      },
+    }
+  );
+  assert.equal(detected.find((a) => a.id === 'vscode').exePath, 'D:\\Program Files\\Microsoft VS Code\\Code.exe');
+  assert.equal(detected.find((a) => a.id === 'cursor').exePath, 'E:\\Apps\\Cursor\\Cursor.exe');
+
+  // 4. 在当前 Windows 环境实测，应能实际探测到本机安装的 VS Code（无副作用只读）
+  if (process.platform === 'win32') {
+    const realApps = detectInstalledApps();
+    const realVscode = realApps.find((a) => a.id === 'vscode');
+    assert.ok(realVscode, '当前 Windows 本机应探测到 VS Code');
+    assert.equal(fs.existsSync(realVscode.exePath), true);
   }
 });
