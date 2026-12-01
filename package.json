@@ -1,0 +1,43 @@
+{
+  "name": "antigravity-file-context-menu",
+  "version": "0.3.0",
+  "description": "为 Windows 桌面版 Google Antigravity 聊天消息与产物卡片提供本地文件原生右键菜单（打开文件 / 打开文件位置）",
+  "license": "MIT",
+  "author": "HuiDuw",
+  "homepage": "https://github.com/HuiDuw/antigravity-file-context-menu#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HuiDuw/antigravity-file-context-menu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/HuiDuw/antigravity-file-context-menu/issues"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "main": "./src/index.js",
+  "bin": {
+    "agy-file-menu": "./bin/cli.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "status": "node bin/cli.js status",
+    "inspect": "node bin/cli.js inspect",
+    "doctor": "node bin/cli.js doctor"
+  },
+  "keywords": [
+    "antigravity",
+    "electron",
+    "context-menu",
+    "windows",
+    "asar",
+    "cli"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,51 @@
+name: Bug 反馈 (Bug Report)
+description: 反馈安装、右键菜单交互、路径识别或卸载还原中的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈问题！请尽量提供 `node bin/cli.js doctor --json` 的输出结果，这能帮我们快速定位环境与兼容性问题。
+  - type: input
+    id: os-version
+    attributes:
+      label: Windows 系统版本
+      placeholder: 例如 Windows 11 23H2 / Windows 10 22H2
+    validations:
+      required: true
+  - type: input
+    id: agy-version
+    attributes:
+      label: Google Antigravity 版本
+      placeholder: 可通过 node bin/cli.js status 查看，例如 2.36.0
+    validations:
+      required: true
+  - type: dropdown
+    id: chinese-coexist
+    attributes:
+      label: 是否同时安装了社区汉化补丁 (antigravity-chinese)？
+      options:
+        - 是（已安装社区汉化）
+        - 否（纯净英文版客户端）
+        - 不确定
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤与现象
+      description: 请描述点击了什么类型的对象（如文件芯片、产物卡片、带特殊字符路径）以及实际发生了什么。
+      placeholder: |
+        1. 右键点击聊天消息中的 xxx.docx ...
+        2. 预期结果：...
+        3. 实际结果：...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor-output
+    attributes:
+      label: 诊断输出 (node bin/cli.js doctor --json)
+      render: json
+      placeholder: 请粘贴 doctor --json 输出（注意检查是否需要脱敏个人用户名路径）
+    validations:
+      required: false

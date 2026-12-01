@@ -1,0 +1,30 @@
+name: 上游版本适配 / 漂移反馈 (Upstream Drift)
+description: Google Antigravity 自动更新后，锚点校验失败或新的聊天文件链接/卡片无法右键识别时使用
+title: "[Upstream] "
+labels: ["upstream-drift"]
+body:
+  - type: markdown
+    attributes:
+      value: 当 Google Antigravity 更新到新版本导致补丁失效或某类 DOM 元素无法触发菜单时，请提交以下信息协助适配。
+  - type: input
+    id: new-version
+    attributes:
+      label: 新的 Antigravity 版本号
+      placeholder: 例如 2.37.0
+    validations:
+      required: true
+  - type: textarea
+    id: inspect-output
+    attributes:
+      label: node bin/cli.js inspect --json 输出
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: debug-logs
+    attributes:
+      label: 渲染层调试日志（可选）
+      description: 在 Antigravity DevTools Console 执行 `localStorage.setItem('agyFileMenuDebug', '1')` 后，右键目标元素并粘贴 `[AGY-FileMenu:MainWorld]` 日志。
+      render: text
+    validations:
+      required: false
