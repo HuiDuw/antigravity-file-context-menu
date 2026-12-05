@@ -16,26 +16,42 @@ const {
 
 // 注册表 App Paths 探测缓存，避免每次右键重复调用 reg.exe
 const registryAppCache = new Map();
+// 应用列表 TTL 探测缓存（默认 60 秒）
+let appDetectionCache = null;
 
 /**
- * 读取用户级可选配置文件 `~/.agy-file-menu.json`。
- * 文件不存在或 JSON 格式错误时静默返回空配置，绝不阻断宿主或右键功能。
+ * 检查并解析用户级可选配置文件 `~/.agy-file-menu.json`，返回完整诊断信息。
  *
  * @param {object} [customFs] 可选 fs 适配器
  * @param {string} [customHomeDir] 可选用户主目录
- * @returns {{ customApps: Array<object>, extraBlockedExts: string[] }}
+ * @returns {{ configPath: string, exists: boolean, valid: boolean, error: string|null, customApps: Array<object>, extraBlockedExts: string[] }}
  */
-function loadUserConfig(customFs, customHomeDir) {
+function inspectUserConfig(customFs, customHomeDir) {
   const fsMod = customFs || fs;
   const home = customHomeDir || os.homedir();
-  const empty = { customApps: [], extraBlockedExts: [] };
-  if (!home) return empty;
+  const configPath = home ? path.join(home, USER_CONFIG_FILENAME) : '';
+  const empty = {
+    configPath,
+    exists: false,
+    valid: true,
+    error: null,
+    customApps: [],
+    extraBlockedExts: [],
+  };
+  if (!configPath) return empty;
 
-  const configPath = path.join(home, USER_CONFIG_FILENAME);
   try {
     if (!fsMod.existsSync(configPath)) return empty;
-    const parsed = JSON.parse(fsMod.readFileSync(configPath, 'utf8'));
-    if (!parsed || typeof parsed !== 'object') return empty;
+    const rawText = fsMod.readFileSync(configPath, 'utf8');
+    const parsed = JSON.parse(rawText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        ...empty,
+        exists: true,
+        valid: false,
+        error: '配置根节点必须是 JSON 对象',
+      };
+    }
 
     const customApps = Array.isArray(parsed.customApps)
       ? parsed.customApps
@@ -55,10 +71,38 @@ function loadUserConfig(customFs, customHomeDir) {
       ? parsed.extraBlockedExts.map((e) => String(e).trim().toLowerCase()).filter(Boolean)
       : [];
 
-    return { customApps, extraBlockedExts };
-  } catch (_) {
-    return empty;
+    return {
+      configPath,
+      exists: true,
+      valid: true,
+      error: null,
+      customApps,
+      extraBlockedExts,
+    };
+  } catch (err) {
+    return {
+      ...empty,
+      exists: true,
+      valid: false,
+      error: err && err.message ? err.message : 'JSON 解析失败',
+    };
   }
+}
+
+/**
+ * 读取用户级可选配置文件 `~/.agy-file-menu.json`。
+ * 文件不存在或 JSON 格式错误时静默返回空配置，绝不阻断宿主或右键功能。
+ *
+ * @param {object} [customFs] 可选 fs 适配器
+ * @param {string} [customHomeDir] 可选用户主目录
+ * @returns {{ customApps: Array<object>, extraBlockedExts: string[] }}
+ */
+function loadUserConfig(customFs, customHomeDir) {
+  const info = inspectUserConfig(customFs, customHomeDir);
+  return {
+    customApps: info.customApps,
+    extraBlockedExts: info.extraBlockedExts,
+  };
 }
 
 /**
@@ -188,6 +232,16 @@ function detectInstalledApps(customFs, customEnv, customApps = [], options = {})
       ],
     },
     {
+      id: 'vscode-insiders',
+      label: 'VS Code Insiders',
+      kind: 'editor',
+      exeNames: ['Code - Insiders.exe'],
+      candidates: [
+        localAppData ? path.win32.join(localAppData, 'Programs', 'Microsoft VS Code Insiders', 'Code - Insiders.exe') : '',
+        path.win32.join(programFiles, 'Microsoft VS Code Insiders', 'Code - Insiders.exe'),
+      ],
+    },
+    {
       id: 'cursor',
       label: 'Cursor',
       kind: 'editor',
@@ -195,6 +249,16 @@ function detectInstalledApps(customFs, customEnv, customApps = [], options = {})
       candidates: [
         localAppData ? path.win32.join(localAppData, 'Programs', 'cursor', 'Cursor.exe') : '',
         localAppData ? path.win32.join(localAppData, 'Programs', 'Cursor', 'Cursor.exe') : '',
+      ],
+    },
+    {
+      id: 'windsurf',
+      label: 'Windsurf',
+      kind: 'editor',
+      exeNames: ['Windsurf.exe'],
+      candidates: [
+        localAppData ? path.win32.join(localAppData, 'Programs', 'Windsurf', 'Windsurf.exe') : '',
+        path.win32.join(programFiles, 'Windsurf', 'Windsurf.exe'),
       ],
     },
     {
@@ -347,6 +411,7 @@ function detectInstalledApps(customFs, customEnv, customApps = [], options = {})
         label: spec.label,
         exePath: matchedPath,
         kind: spec.kind,
+        supportsLineJump: supportsGotoJump(matchedPath),
       });
       seenIds.add(spec.id);
     }
@@ -357,13 +422,46 @@ function detectInstalledApps(customFs, customEnv, customApps = [], options = {})
     if (!custom || !custom.exePath || seenIds.has(custom.id)) continue;
     try {
       if (fsMod.existsSync(custom.exePath)) {
-        found.push(custom);
+        found.push({
+          ...custom,
+          supportsLineJump: supportsGotoJump(custom.exePath),
+        });
         seenIds.add(custom.id);
       }
     } catch (_) {}
   }
 
   return found;
+}
+
+/**
+ * 带 TTL 缓存的应用探测包装器，缩短日常右键菜单弹出耗时；当 customApps 变化或超时后自动刷新。
+ *
+ * @param {Array<object>} [customApps=[]] 用户自定义应用列表
+ * @param {number} [ttlMs=60000] 缓存有效期（毫秒）
+ * @param {object} [deps] 可选注入 { customFs?, customEnv?, options?, nowFn? }
+ * @returns {Array<object>}
+ */
+function detectInstalledAppsCached(customApps = [], ttlMs = 60000, deps = {}) {
+  const now = typeof deps.nowFn === 'function' ? deps.nowFn() : Date.now();
+  const key = JSON.stringify(Array.isArray(customApps) ? customApps : []);
+  if (
+    appDetectionCache &&
+    appDetectionCache.key === key &&
+    now - appDetectionCache.timestamp < ttlMs
+  ) {
+    return appDetectionCache.apps;
+  }
+  const apps = detectInstalledApps(deps.customFs, deps.customEnv, customApps, deps.options);
+  appDetectionCache = { key, timestamp: now, apps };
+  return apps;
+}
+
+/**
+ * 清除应用列表 TTL 缓存（供配置变更或测试场景使用）。
+ */
+function clearAppDetectionCache() {
+  appDetectionCache = null;
 }
 
 /**
@@ -448,7 +546,8 @@ function getOpenWithAppsForFile(filePath, fileMeta = {}, installedApps = []) {
 }
 
 /**
- * 判断应用程序是否支持 `--goto <file>:<line>[:<col>]` 行号精准跳转（VS Code / Cursor）。
+ * 判断应用程序是否支持打开文件时精准跳转到指定行/列。
+ * 涵盖 VS Code、VS Code Insiders、Cursor、Windsurf、Trae、Sublime Text 与 Notepad++。
  *
  * @param {string} exePath 应用程序路径
  * @returns {boolean}
@@ -456,12 +555,59 @@ function getOpenWithAppsForFile(filePath, fileMeta = {}, installedApps = []) {
 function supportsGotoJump(exePath) {
   if (!exePath || typeof exePath !== 'string') return false;
   const base = path.win32.basename(exePath.trim()).toLowerCase();
-  return base === 'code.exe' || base === 'cursor.exe';
+  return (
+    base === 'code.exe' ||
+    base === 'code - insiders.exe' ||
+    base === 'cursor.exe' ||
+    base === 'windsurf.exe' ||
+    base === 'trae.exe' ||
+    base === 'sublime_text.exe' ||
+    base === 'notepad++.exe'
+  );
+}
+
+/**
+ * 根据目标编辑器类型与行列号构造命令行参数数组。
+ *
+ * @param {string} exePath 应用程序可执行文件路径
+ * @param {string} filePath 目标文件路径
+ * @param {object} [options] 可选跳行信息 { line?: number|null, column?: number|null }
+ * @returns {string[]}
+ */
+function buildEditorLaunchArgs(exePath, filePath, options = {}) {
+  const base = exePath && typeof exePath === 'string'
+    ? path.win32.basename(exePath.trim()).toLowerCase()
+    : '';
+  const line = Number(options && options.line);
+  const column = Number(options && options.column);
+
+  if (!Number.isInteger(line) || line <= 0) {
+    return [filePath];
+  }
+
+  const hasCol = Number.isInteger(column) && column > 0;
+  if (
+    base === 'code.exe' ||
+    base === 'code - insiders.exe' ||
+    base === 'cursor.exe' ||
+    base === 'windsurf.exe' ||
+    base === 'trae.exe'
+  ) {
+    return ['--goto', hasCol ? `${filePath}:${line}:${column}` : `${filePath}:${line}`];
+  }
+  if (base === 'sublime_text.exe') {
+    return [hasCol ? `${filePath}:${line}:${column}` : `${filePath}:${line}`];
+  }
+  if (base === 'notepad++.exe') {
+    return hasCol ? [`-n${line}`, `-c${column}`, filePath] : [`-n${line}`, filePath];
+  }
+
+  return [filePath];
 }
 
 /**
  * 以零 Shell 拼接的方式安全启动指定应用程序打开目标文件。
- * 若应用支持 `--goto` 且存在行号线索，则自动定位到对应行（及列）。
+ * 若应用支持行号定位且存在行号线索，则自动定位到对应行（及列）。
  *
  * @param {string} exePath 应用程序可执行文件路径
  * @param {string} filePath 目标文件路径
@@ -471,15 +617,7 @@ function supportsGotoJump(exePath) {
  */
 function launchWithApplication(exePath, filePath, spawnFn, options = {}) {
   const spawner = spawnFn || spawn;
-  const line = Number(options && options.line);
-  const column = Number(options && options.column);
-  let args = [filePath];
-  if (supportsGotoJump(exePath) && Number.isInteger(line) && line > 0) {
-    const gotoTarget = Number.isInteger(column) && column > 0
-      ? `${filePath}:${line}:${column}`
-      : `${filePath}:${line}`;
-    args = ['--goto', gotoTarget];
-  }
+  const args = buildEditorLaunchArgs(exePath, filePath, options);
 
   return new Promise((resolve) => {
     try {
@@ -505,11 +643,15 @@ function launchWithApplication(exePath, filePath, spawnFn, options = {}) {
 }
 
 module.exports = {
+  inspectUserConfig,
   loadUserConfig,
   findExeInPathEnv,
   findExeInWindowsRegistry,
   detectInstalledApps,
+  detectInstalledAppsCached,
+  clearAppDetectionCache,
   getOpenWithAppsForFile,
   supportsGotoJump,
+  buildEditorLaunchArgs,
   launchWithApplication,
 };

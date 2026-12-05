@@ -169,6 +169,26 @@ test('用例 05：文件缺失与无权访问返回明确状态与文件名', ()
     assert.equal(noAccessRes.status, 'no_access');
     assert.equal(noAccessRes.displayName, '机密.pdf');
     assert.match(noAccessRes.reason, /EACCES/);
+
+    // 英文模式下返回英文缺失/无权访问原因
+    const missingEn = resolveTargetCandidate({ rawPath: deletedPath, locale: 'en' });
+    assert.equal(missingEn.status, 'missing');
+    assert.match(missingEn.reason, /does not exist/i);
+
+    const noAccessEn = resolveTargetCandidate(
+      { rawPath: lockedPath, locale: 'en' },
+      {
+        statSync: () => ({ isDirectory: () => false }),
+        accessSync: () => {
+          const err = new Error('permission denied');
+          err.code = 'EACCES';
+          throw err;
+        },
+        constants: fs.constants,
+      }
+    );
+    assert.equal(noAccessEn.status, 'no_access');
+    assert.match(noAccessEn.reason, /Permission denied/i);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

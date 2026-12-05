@@ -151,9 +151,19 @@ function buildTargetMenuItems(target, idPrefix, options, actionMap) {
   const allowChooser = Boolean(openWithInfo.allowSystemChooser);
   if (candidateApps.length > 0 || allowChooser) {
     const subItems = [];
+    const LINE_JUMP_APP_IDS = new Set([
+      'vscode',
+      'vscode-insiders',
+      'cursor',
+      'windsurf',
+      'trae',
+      'sublime',
+      'notepadpp',
+    ]);
     candidateApps.forEach((app, appIdx) => {
       const appId = `${idPrefix}open-with:${appIdx}`;
-      const hasLine = Number(target.line) > 0 && (app.id === 'vscode' || app.id === 'cursor');
+      const canJumpLine = app.supportsLineJump === true || LINE_JUMP_APP_IDS.has(app.id);
+      const hasLine = Number(target.line) > 0 && canJumpLine;
       const appLabel = hasLine ? `${app.label}${dict.lineSuffix(target.line)}` : app.label;
       subItems.push({ id: appId, label: appLabel, iconPath: app.exePath });
       actionMap[appId] = {

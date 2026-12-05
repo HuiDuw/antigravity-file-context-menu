@@ -2,6 +2,18 @@
 
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 规范与语义化版本号（[Semantic Versioning](https://semver.org/lang/zh-CN/)）。
 
+## [0.5.0] - 2026-12-06
+
+### 新增
+- **一键自动重启重装（`reapply` / `install --restart`）**：上游客户端自动更新后只需一行 `node bin/cli.js reapply`（或 `npm run reapply`），自动继承上次菜单预设与语言偏好、安全退出运行中的客户端进程、刷新独立备份并重装补丁，最后自动重启客户端。
+- **更多编辑器与全系行号精准跳行**：新增自动探测 **VS Code Insiders** 与 **Windsurf**；行号跳转全面覆盖 VS Code、VS Code Insiders、Cursor、Windsurf、Trae（`--goto file:line[:col]`）、Sublime Text（`file:line[:col]`）与 Notepad++（`-n<line> -c<col>`）。
+- **全链路主进程双语化与「另存为」过滤器**：「另存为」对话框按源文件扩展名自动生成优先文件类型过滤器；主进程操作反馈、错误提示、磁盘权限错误与保存对话框在英文界面下全面输出自然英文文案。
+- **`doctor` 诊断增强**：新增 `~/.agy-file-menu.json` 配置文件结构校验（定位 JSON 语法错误）与已探测应用及行号跳行能力清单输出。
+- **更多现代文本文件支持**：「复制文件内容」新增 `.vue`、`.svelte`、`.astro`、`.graphql`、`.proto`、`.prisma`、`.kt`、`.swift`、`.dart`、`.lua`、`.r`、`.tex`、`Dockerfile`、`Makefile` 等文本扩展名直接支持。
+
+### 性能优化
+- **菜单弹出加速**：主进程新增 60 秒 TTL 应用探测缓存（`detectInstalledAppsCached`），并将文件/应用图标解析（`app.getFileIcon`）改为 `Promise.all` 并行执行，显著降低首次右键弹出延迟。
+
 ## [0.4.0] - 2026-12-01
 
 ### 新增

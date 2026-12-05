@@ -330,9 +330,11 @@ function createFsOps(customFs) {
  *
  * @param {string} candidatePath 候选绝对路径
  * @param {object} fsOps 文件系统适配器
+ * @param {'zh'|'en'} [locale='zh'] 提示语言
  * @returns {{ state: 'ok'|'missing'|'no_access', isDirectory?: boolean, fileSize?: number, reason?: string, code?: string }}
  */
-function inspectDiskPath(candidatePath, fsOps) {
+function inspectDiskPath(candidatePath, fsOps, locale = 'zh') {
+  const isEn = locale === 'en';
   try {
     const st = fsOps.statSync(candidatePath);
     const isDir = typeof st.isDirectory === 'function' ? st.isDirectory() : false;
@@ -346,7 +348,7 @@ function inspectDiskPath(candidatePath, fsOps) {
         isDirectory: isDir,
         fileSize,
         code,
-        reason: `无权访问文件（${code}）`,
+        reason: isEn ? `Permission denied (${code})` : `无权访问文件（${code}）`,
       };
     }
     return { state: 'ok', isDirectory: isDir, fileSize };
@@ -356,20 +358,20 @@ function inspectDiskPath(candidatePath, fsOps) {
       return {
         state: 'no_access',
         code,
-        reason: `无权访问文件（${code}）`,
+        reason: isEn ? `Permission denied (${code})` : `无权访问文件（${code}）`,
       };
     }
     if (code === 'ENOENT' || code === 'ENOTDIR') {
       return {
         state: 'missing',
         code,
-        reason: '文件不存在或已被移动/删除',
+        reason: isEn ? 'File does not exist or has been moved/deleted' : '文件不存在或已被移动/删除',
       };
     }
     return {
       state: 'missing',
       code,
-      reason: `无法读取文件状态（${code}）`,
+      reason: isEn ? `Cannot read file status (${code})` : `无法读取文件状态（${code}）`,
     };
   }
 }
@@ -416,7 +418,7 @@ function parseDirectLocalCandidates(rawValue) {
 /**
  * 构造成功命中的文件描述信息。
  */
-function buildResolvedFileEntry(candidate, check, input, fsOps, lineCol = {}) {
+function buildResolvedFileEntry(candidate, check, input, fsOps, lineCol = {}, locale = 'zh') {
   const execFlag = !check.isDirectory && isExecutablePath(candidate, input.extraBlockedExts);
   const textScriptFlag = !check.isDirectory && isTextScriptPath(candidate);
   const fileSize = Number(check.fileSize || 0);
@@ -429,7 +431,7 @@ function buildResolvedFileEntry(candidate, check, input, fsOps, lineCol = {}) {
   return {
     filePath: candidate,
     fileUri: toSafeFileUri(candidate),
-    displayName: path.win32.basename(candidate) || '未知文件',
+    displayName: path.win32.basename(candidate) || (locale === 'en' ? 'Unknown file' : '未知文件'),
     fileSize,
     line: lineCol.line || null,
     column: lineCol.column || null,
@@ -452,17 +454,19 @@ function buildResolvedFileEntry(candidate, check, input, fsOps, lineCol = {}) {
  */
 function resolveTargetCandidate(payload, customFs) {
   const input = payload || {};
+  const locale = input.locale === 'en' ? 'en' : 'zh';
+  const isEn = locale === 'en';
   const fsOps = createFsOps(customFs);
   const displayNameHint =
     (typeof input.displayText === 'string' && input.displayText.trim()) ||
     (typeof input.rawPath === 'string' && path.win32.basename(stripLineColAnchor(input.rawPath).clean)) ||
     (typeof input.rawUri === 'string' && path.win32.basename(stripLineColAnchor(input.rawUri).clean)) ||
-    '未知文件';
+    (isEn ? 'Unknown file' : '未知文件');
 
   const primaryStrings = [input.rawUri, input.rawPath].filter((v) => typeof v === 'string' && v.trim());
   for (const s of primaryStrings) {
     if (isNonLocalProtocol(s)) {
-      return { status: 'not_local', reason: '非本地文件协议' };
+      return { status: 'not_local', reason: isEn ? 'Non-local file protocol' : '非本地文件协议' };
     }
   }
 
@@ -488,7 +492,7 @@ function resolveTargetCandidate(payload, customFs) {
   if (directCandidates.length > 0) {
     let firstFailure = null;
     for (const cand of directCandidates) {
-      const check = inspectDiskPath(cand.path, fsOps);
+      const check = inspectDiskPath(cand.path, fsOps, locale);
       if (check.state === 'ok') {
         const mergedLineCol = {
           line: cand.line || fallbackLineCol.line,
@@ -496,7 +500,7 @@ function resolveTargetCandidate(payload, customFs) {
         };
         return {
           status: 'ok',
-          ...buildResolvedFileEntry(cand.path, check, input, fsOps, mergedLineCol),
+          ...buildResolvedFileEntry(cand.path, check, input, fsOps, mergedLineCol, locale),
           sourceType: input.sourceType || 'link',
         };
       }
@@ -519,7 +523,7 @@ function resolveTargetCandidate(payload, customFs) {
     (v) => typeof v === 'string' && v.trim() && !isNonLocalProtocol(v)
   );
   if (!relSource) {
-    return { status: 'not_local', reason: '未检测到有效文件路径线索' };
+    return { status: 'not_local', reason: isEn ? 'No valid file path clues found' : '未检测到有效文件路径线索' };
   }
 
   const strippedObj = stripLineColAnchor(relSource);
@@ -527,7 +531,7 @@ function resolveTargetCandidate(payload, customFs) {
   const strippedRel = strippedObj.clean.replace(/^file:\/\//i, '');
   const cleanRel = safeDecodeURIComponent(strippedRel).replace(/^\.[\\/]/, '');
   if (!cleanRel) {
-    return { status: 'not_local', reason: '空路径' };
+    return { status: 'not_local', reason: isEn ? 'Empty path' : '空路径' };
   }
 
   const baseDirs = [];
@@ -545,7 +549,7 @@ function resolveTargetCandidate(payload, customFs) {
       status: 'missing',
       filePath: cleanRel,
       displayName: path.win32.basename(cleanRel) || displayNameHint,
-      reason: '无法确定该相对路径所属的工作目录',
+      reason: isEn ? 'Could not determine working directory for relative path' : '无法确定该相对路径所属的工作目录',
       code: 'NO_CWD',
     };
   }
@@ -564,13 +568,13 @@ function resolveTargetCandidate(payload, customFs) {
   let firstError = null;
 
   for (const candidate of candidatePaths) {
-    const check = inspectDiskPath(candidate, fsOps);
+    const check = inspectDiskPath(candidate, fsOps, locale);
     if (check.state === 'ok') {
       const mergedRelLineCol = {
         line: relLineCol.line || fallbackLineCol.line,
         column: relLineCol.line ? relLineCol.column : fallbackLineCol.column,
       };
-      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps, mergedRelLineCol));
+      existingHits.push(buildResolvedFileEntry(candidate, check, input, fsOps, mergedRelLineCol, locale));
     } else if (!firstError || check.state === 'no_access') {
       firstError = { candidate, check };
     }
@@ -594,7 +598,11 @@ function resolveTargetCandidate(payload, customFs) {
 
   const failed = firstError || {
     candidate: candidatePaths[0],
-    check: { state: 'missing', reason: '文件不存在或已被移动/删除', code: 'ENOENT' },
+    check: {
+      state: 'missing',
+      reason: isEn ? 'File does not exist or has been moved/deleted' : '文件不存在或已被移动/删除',
+      code: 'ENOENT',
+    },
   };
   return {
     status: failed.check.state,

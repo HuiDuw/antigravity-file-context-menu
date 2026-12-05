@@ -9,6 +9,7 @@ const {
   executeFileAction,
   isInternalArtifactPath,
   resolveSaveAsDefaultPath,
+  buildSaveAsFilters,
 } = require('../src/core/file-actions');
 
 test('用例 01/02：打开默认应用与资源管理器定位选中', async () => {
@@ -313,6 +314,89 @@ test('智能另存为目录：内部 brain 产物落到下载/桌面目录并记
       resolveSaveAsDefaultPath(workspaceFile, { lastSaveDir: rememberedDir, downloadsDir, desktopDir }),
       path.join(customSavedDir, '普通报告.docx')
     );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('全链路英文双语、另存为过滤器及 Windsurf/Insiders 脚本安全查看', async () => {
+  assert.deepEqual(buildSaveAsFilters('E:\\docs\\report.md', 'zh'), [
+    { name: 'MD 文件', extensions: ['md'] },
+    { name: '所有文件', extensions: ['*'] },
+  ]);
+  assert.deepEqual(buildSaveAsFilters('E:\\docs\\Makefile', 'en'), [
+    { name: 'All Files', extensions: ['*'] },
+  ]);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-i18n-'));
+  try {
+    const notePath = path.join(tmpDir, 'notes.md');
+    const cmdPath = path.join(tmpDir, 'deploy.cmd');
+    const windsurfExe = path.join(tmpDir, 'Windsurf.exe');
+    const insidersExe = path.join(tmpDir, 'Code - Insiders.exe');
+    fs.writeFileSync(notePath, 'hello', 'utf8');
+    fs.writeFileSync(cmdPath, '@echo off', 'utf8');
+    fs.writeFileSync(windsurfExe, 'editor');
+    fs.writeFileSync(insidersExe, 'editor');
+
+    const mockClipboard = { writeText() {} };
+    const cpPathEn = await executeFileAction(
+      { action: 'copy-path', filePath: notePath, locale: 'en' },
+      { clipboard: mockClipboard }
+    );
+    assert.equal(cpPathEn.ok, true);
+    assert.equal(cpPathEn.message, 'Copied path: notes.md');
+
+    const cpTextEn = await executeFileAction(
+      { action: 'copy-content', filePath: notePath, locale: 'en' },
+      { clipboard: mockClipboard }
+    );
+    assert.equal(cpTextEn.ok, true);
+    assert.equal(cpTextEn.message, 'Copied file contents: notes.md (5 chars)');
+
+    let capturedDialogArgs = null;
+    const savedCopy = path.join(tmpDir, 'notes-copy.md');
+    const saveEn = await executeFileAction(
+      { action: 'save-as', filePath: notePath, locale: 'en' },
+      {
+        dialog: {
+          async showSaveDialog(args) {
+            capturedDialogArgs = args;
+            return { canceled: false, filePath: savedCopy };
+          },
+        },
+      }
+    );
+    assert.equal(saveEn.ok, true);
+    assert.equal(saveEn.message, 'Saved as: notes-copy.md');
+    assert.equal(capturedDialogArgs.title, 'Save As');
+    assert.deepEqual(capturedDialogArgs.filters, [
+      { name: 'MD File', extensions: ['md'] },
+      { name: 'All Files', extensions: ['*'] },
+    ]);
+
+    const missingEn = await executeFileAction(
+      { action: 'copy-path', filePath: path.join(tmpDir, 'gone.md'), locale: 'en' },
+      { clipboard: mockClipboard }
+    );
+    assert.equal(missingEn.ok, false);
+    assert.match(missingEn.message, /does not exist/i);
+
+    const mockSpawn = () => ({
+      once(ev, cb) { if (ev === 'spawn') setImmediate(cb); },
+      unref() {},
+    });
+    const openCmdWindsurf = await executeFileAction(
+      { action: 'open-with', filePath: cmdPath, appPath: windsurfExe, appLabel: 'Windsurf', line: 10 },
+      { spawnApp: mockSpawn }
+    );
+    assert.equal(openCmdWindsurf.ok, true);
+
+    const openCmdInsiders = await executeFileAction(
+      { action: 'open-with', filePath: cmdPath, appPath: insidersExe, appLabel: 'VS Code Insiders' },
+      { spawnApp: mockSpawn }
+    );
+    assert.equal(openCmdInsiders.ok, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

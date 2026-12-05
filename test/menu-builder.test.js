@@ -216,11 +216,16 @@ test('双语自动切换：resolveMenuLocale 与英文菜单渲染', () => {
   assert.equal(enSpec.items[2].submenu[3].label, 'Choose another app...');
 });
 
-test('源码带行号时，打开方式中 VS Code / Cursor 显示行号提示并透传 line/column', () => {
-  const appsWithCursor = {
+test('源码带行号时，打开方式中所有支持跳行的编辑器显示行号提示并透传 line/column', () => {
+  const appsWithEditors = {
     apps: [
       { id: 'vscode', label: 'VS Code', exePath: 'C:\\Code.exe', kind: 'editor' },
+      { id: 'vscode-insiders', label: 'VS Code Insiders', exePath: 'C:\\Code - Insiders.exe', kind: 'editor' },
       { id: 'cursor', label: 'Cursor', exePath: 'C:\\Cursor.exe', kind: 'editor' },
+      { id: 'windsurf', label: 'Windsurf', exePath: 'C:\\Windsurf.exe', kind: 'editor' },
+      { id: 'trae', label: 'Trae', exePath: 'C:\\Trae.exe', kind: 'editor' },
+      { id: 'sublime', label: 'Sublime Text', exePath: 'C:\\sublime_text.exe', kind: 'editor' },
+      { id: 'notepadpp', label: 'Notepad++', exePath: 'C:\\notepad++.exe', kind: 'editor' },
       { id: 'notepad', label: '记事本', exePath: 'C:\\notepad.exe', kind: 'editor' },
     ],
     allowSystemChooser: true,
@@ -235,14 +240,19 @@ test('源码带行号时，打开方式中 VS Code / Cursor 显示行号提示�
     canOpen: true,
     canReveal: true,
     copyContentKind: 'text',
-    openWith: appsWithCursor,
+    openWith: appsWithEditors,
   });
   const sub = specZh.items[2].submenu;
   assert.equal(sub[0].label, 'VS Code（第 88 行）');
   assert.equal(sub[0].iconPath, 'C:\\Code.exe');
   assert.equal(specZh.items[1].iconPath, 'E:\\src\\main.js');
-  assert.equal(sub[1].label, 'Cursor（第 88 行）');
-  assert.equal(sub[2].label, '记事本');
+  assert.equal(sub[1].label, 'VS Code Insiders（第 88 行）');
+  assert.equal(sub[2].label, 'Cursor（第 88 行）');
+  assert.equal(sub[3].label, 'Windsurf（第 88 行）');
+  assert.equal(sub[4].label, 'Trae（第 88 行）');
+  assert.equal(sub[5].label, 'Sublime Text（第 88 行）');
+  assert.equal(sub[6].label, 'Notepad++（第 88 行）');
+  assert.equal(sub[7].label, '记事本');
   assert.equal(specZh.actionMap['open-with:0'].line, 88);
   assert.equal(specZh.actionMap['open-with:0'].column, 3);
 });

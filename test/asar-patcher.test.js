@@ -14,6 +14,8 @@ const {
 } = require('../src/asar/asar-codec');
 const { inspectAsarCompatibility } = require('../src/patcher/anchors');
 const { installPatch, uninstallPatch } = require('../src/patcher/installer');
+const { stopAntigravityProcesses, launchAntigravity } = require('../src/patcher/locator');
+const { generateMainInjectionBlock } = require('../src/runtime/main-runtime');
 const { buildMainWorldBridgeTemplate } = require('../src/runtime/preload-runtime');
 
 /**
@@ -219,4 +221,85 @@ test('防过时备份陷阱：上游自动更新到新版本后重装补丁自�
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('主进程运行时内联无重名语法冲突及进程安全关闭/重启控制', async () => {
+  // 1. 验证 main-runtime 内联 path-resolver + open-with + file-actions 后可通过 vm.Script 编译
+  const wrappedMain = [
+    `'use strict';`,
+    `const electron_1 = { ipcMain: { handle() {} } };`,
+    `function localOnly(ch, fn) { electron_1.ipcMain.handle(ch, fn); }`,
+    `function registerIpcHandlers() {`,
+    generateMainInjectionBlock(),
+    `  return { closeContextMenu: () => {} };`,
+    `}`,
+  ].join('\n');
+  assert.doesNotThrow(() => new vm.Script(wrappedMain));
+
+  // 2. stopAntigravityProcesses：未运行直接返回 alreadyStopped
+  const noopRes = await stopAntigravityProcesses({
+    platform: 'win32',
+    checkRunningFn: () => ({ running: false, pids: [] }),
+  });
+  assert.equal(noopRes.stopped, true);
+  assert.equal(noopRes.alreadyStopped, true);
+
+  // 3. stopAntigravityProcesses：温和退出成功不触发 /F
+  const callsGraceful = [];
+  let gracefulCount = 0;
+  const gracefulRes = await stopAntigravityProcesses({
+    platform: 'win32',
+    gracefulTimeoutMs: 100,
+    pollIntervalMs: 1,
+    sleepFn: async () => {},
+    checkRunningFn: () => {
+      gracefulCount++;
+      return gracefulCount <= 1 ? { running: true, pids: [101, 102] } : { running: false, pids: [] };
+    },
+    execFileFn: async (file, args) => {
+      callsGraceful.push({ file, args });
+      return { err: null };
+    },
+  });
+  assert.equal(gracefulRes.stopped, true);
+  assert.equal(gracefulRes.forced, false);
+  assert.deepEqual(gracefulRes.initialPids, [101, 102]);
+  assert.equal(callsGraceful.length, 1);
+  assert.equal(callsGraceful[0].args.includes('/F'), false);
+
+  // 4. stopAntigravityProcesses：温和退出超时后升级 /F 强杀
+  const callsForced = [];
+  let forceCount = 0;
+  const forcedRes = await stopAntigravityProcesses({
+    platform: 'win32',
+    gracefulTimeoutMs: 2,
+    forceTimeoutMs: 5,
+    pollIntervalMs: 1,
+    sleepFn: async () => {},
+    checkRunningFn: () => {
+      forceCount++;
+      return forceCount <= 5 ? { running: true, pids: [202] } : { running: false, pids: [] };
+    },
+    execFileFn: async (file, args) => {
+      callsForced.push({ file, args });
+      return { err: null };
+    },
+  });
+  assert.equal(forcedRes.stopped, true);
+  assert.equal(forcedRes.forced, true);
+  assert.equal(callsForced.length, 2);
+  assert.equal(callsForced[1].args.includes('/F'), true);
+
+  // 5. launchAntigravity 无阻塞启动
+  const launched = [];
+  const launchOk = await launchAntigravity('C:\\Apps\\Antigravity\\Antigravity.exe', (exe, args, opts) => {
+    launched.push({ exe, args, opts });
+    return {
+      once(ev, cb) { if (ev === 'spawn') setImmediate(cb); },
+      unref() {},
+    };
+  });
+  assert.equal(launchOk.launched, true);
+  assert.equal(launched[0].opts.detached, true);
+  assert.equal(launched[0].opts.shell, false);
 });

@@ -4,7 +4,7 @@
  * 项目核心常量、注入标记与安全策略定义。
  */
 
-const PACKAGE_VERSION = '0.4.0';
+const PACKAGE_VERSION = '0.5.0';
 
 // 独立注入起止标记（与社区汉化等补丁互不干扰）
 const MAIN_MARKER_START = '// --- Antigravity File ContextMenu Main Injection Start ---';
@@ -119,6 +119,21 @@ const TEXT_COPY_EXTENSIONS = new Set([
   '.conf',
   '.env',
   '.toml',
+  '.vue',
+  '.svelte',
+  '.astro',
+  '.graphql',
+  '.gql',
+  '.proto',
+  '.prisma',
+  '.kt',
+  '.kts',
+  '.swift',
+  '.dart',
+  '.lua',
+  '.r',
+  '.tex',
+  '.dockerfile',
   '.sh',
   '.bat',
   '.cmd',
@@ -135,6 +150,10 @@ const TEXT_COPY_EXTENSIONS = new Set([
   '.gitignore',
   '.gitattributes',
   '.editorconfig',
+  'dockerfile',
+  'makefile',
+  'license',
+  'readme',
 ]);
 
 // 可通过 nativeImage 复制到系统剪贴板的图片扩展名

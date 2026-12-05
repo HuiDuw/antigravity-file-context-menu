@@ -6,12 +6,16 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
+  inspectUserConfig,
   loadUserConfig,
   findExeInPathEnv,
   findExeInWindowsRegistry,
   detectInstalledApps,
+  detectInstalledAppsCached,
+  clearAppDetectionCache,
   getOpenWithAppsForFile,
   supportsGotoJump,
+  buildEditorLaunchArgs,
   launchWithApplication,
 } = require('../src/core/open-with');
 
@@ -204,5 +208,125 @@ test('支持通过 PATH 环境变量与 Windows 注册表 App Paths 探测非 C 
       assert.equal(typeof app.id, 'string');
       assert.equal(fs.existsSync(app.exePath), true, `探测到的应用路径应真实存在: ${app.exePath}`);
     }
+  }
+});
+
+test('多编辑器行号精准跳行探测、参数构造、TTL 缓存与配置健康检查', async () => {
+  // 1. 探测 VS Code Insiders 与 Windsurf，且带 supportsLineJump 标记
+  const customFiles = new Set([
+    'C:\\Users\\Test\\AppData\\Local\\Programs\\Microsoft VS Code Insiders\\Code - Insiders.exe',
+    'C:\\Users\\Test\\AppData\\Local\\Programs\\Windsurf\\Windsurf.exe',
+    'C:\\Program Files\\Sublime Text\\sublime_text.exe',
+    'C:\\Program Files\\Notepad++\\notepad++.exe',
+  ]);
+  const mockEnv = {
+    LOCALAPPDATA: 'C:\\Users\\Test\\AppData\\Local',
+    ProgramFiles: 'C:\\Program Files',
+    'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+    SystemRoot: 'C:\\Windows',
+  };
+  const mockFs = { existsSync: (p) => customFiles.has(p) };
+  const detected = detectInstalledApps(mockFs, mockEnv, [], { skipRegistry: true });
+  assert.deepEqual(
+    detected.map((a) => a.id),
+    ['vscode-insiders', 'windsurf', 'sublime', 'notepadpp']
+  );
+  assert.equal(detected.every((a) => a.supportsLineJump === true), true);
+
+  // 2. 各编辑器跳行参数构造
+  assert.equal(supportsGotoJump('D:\\Windsurf\\Windsurf.exe'), true);
+  assert.equal(supportsGotoJump('D:\\Trae\\Trae.exe'), true);
+  assert.equal(supportsGotoJump('C:\\Program Files\\Sublime Text\\sublime_text.exe'), true);
+  assert.equal(supportsGotoJump('C:\\Program Files\\Notepad++\\notepad++.exe'), true);
+
+  assert.deepEqual(
+    buildEditorLaunchArgs('C:\\Windsurf\\Windsurf.exe', 'E:\\a.ts', { line: 12, column: 5 }),
+    ['--goto', 'E:\\a.ts:12:5']
+  );
+  assert.deepEqual(
+    buildEditorLaunchArgs('C:\\Program Files\\Sublime Text\\sublime_text.exe', 'E:\\a.ts', { line: 12, column: 5 }),
+    ['E:\\a.ts:12:5']
+  );
+  assert.deepEqual(
+    buildEditorLaunchArgs('C:\\Program Files\\Notepad++\\notepad++.exe', 'E:\\a.ts', { line: 12, column: 5 }),
+    ['-n12', '-c5', 'E:\\a.ts']
+  );
+  assert.deepEqual(
+    buildEditorLaunchArgs('C:\\Program Files\\Notepad++\\notepad++.exe', 'E:\\a.ts', { line: 12, column: null }),
+    ['-n12', 'E:\\a.ts']
+  );
+
+  // 3. TTL 探测缓存命中、过期与配置变更自动刷新
+  clearAppDetectionCache();
+  let statCalls = 0;
+  let clock = 1000;
+  const countingFs = {
+    existsSync: (p) => {
+      statCalls++;
+      return customFiles.has(p);
+    },
+  };
+  const firstApps = detectInstalledAppsCached([], 60000, {
+    customFs: countingFs,
+    customEnv: mockEnv,
+    options: { skipRegistry: true },
+    nowFn: () => clock,
+  });
+  const afterFirstCalls = statCalls;
+  assert.equal(firstApps.length, 4);
+
+  clock = 30000;
+  const cachedApps = detectInstalledAppsCached([], 60000, {
+    customFs: countingFs,
+    customEnv: mockEnv,
+    options: { skipRegistry: true },
+    nowFn: () => clock,
+  });
+  assert.equal(statCalls, afterFirstCalls);
+  assert.equal(cachedApps.length, 4);
+
+  // 超过 TTL 后应重新探测
+  clock = 70000;
+  detectInstalledAppsCached([], 60000, {
+    customFs: countingFs,
+    customEnv: mockEnv,
+    options: { skipRegistry: true },
+    nowFn: () => clock,
+  });
+  assert.equal(statCalls > afterFirstCalls, true);
+
+  // 4. inspectUserConfig 配置诊断（缺失 / 合法 / 语法错误 / 根节点类型错误）
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fcm-ins-'));
+  try {
+    const missingDiag = inspectUserConfig(fs, tmpHome);
+    assert.equal(missingDiag.exists, false);
+    assert.equal(missingDiag.valid, true);
+
+    const cfgFile = path.join(tmpHome, '.agy-file-menu.json');
+    fs.writeFileSync(cfgFile, '{ bad json', 'utf8');
+    const badJsonDiag = inspectUserConfig(fs, tmpHome);
+    assert.equal(badJsonDiag.exists, true);
+    assert.equal(badJsonDiag.valid, false);
+    assert.ok(badJsonDiag.error);
+
+    fs.writeFileSync(cfgFile, '[]', 'utf8');
+    const arrayRootDiag = inspectUserConfig(fs, tmpHome);
+    assert.equal(arrayRootDiag.valid, false);
+    assert.match(arrayRootDiag.error, /JSON 对象/);
+
+    const customExe = path.join(tmpHome, 'Zed.exe');
+    fs.writeFileSync(customExe, 'exe');
+    fs.writeFileSync(cfgFile, JSON.stringify({
+      customApps: [{ id: 'zed', label: 'Zed', exePath: customExe, kind: 'editor' }],
+      extraBlockedExts: ['.vbs'],
+    }));
+    const okDiag = inspectUserConfig(fs, tmpHome);
+    assert.equal(okDiag.exists, true);
+    assert.equal(okDiag.valid, true);
+    assert.equal(okDiag.customApps.length, 1);
+    assert.deepEqual(okDiag.extraBlockedExts, ['.vbs']);
+  } finally {
+    clearAppDetectionCache();
+    fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });

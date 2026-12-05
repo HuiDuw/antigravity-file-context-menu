@@ -26,7 +26,9 @@ const SUPPORTED_ACTIONS = new Set([
 // 允许查看文本脚本源码的已知编辑器可执行文件名（防止被诱导用浏览器或宿主程序执行脚本）
 const SAFE_EDITOR_BASENAMES = new Set([
   'code.exe',
+  'code - insiders.exe',
   'cursor.exe',
+  'windsurf.exe',
   'trae.exe',
   'sublime_text.exe',
   'typora.exe',
@@ -130,18 +132,44 @@ function resolveSaveAsDefaultPath(sourcePath, options = {}, customFs = fs) {
 }
 
 /**
+ * 为系统「另存为」对话框构造按源文件扩展名优先的文件类型过滤器列表。
+ *
+ * @param {string} sourcePath 源文件路径
+ * @param {'zh'|'en'} [locale='zh'] 语言
+ * @returns {Array<{ name: string, extensions: string[] }>}
+ */
+function buildSaveAsFilters(sourcePath, locale = 'zh') {
+  const isEn = locale === 'en';
+  const extRaw = path.win32.extname(String(sourcePath || '').trim()).replace(/^\./, '').toLowerCase();
+  const filters = [];
+  if (extRaw && /^[a-z0-9]+$/i.test(extRaw)) {
+    filters.push({
+      name: isEn ? `${extRaw.toUpperCase()} File` : `${extRaw.toUpperCase()} 文件`,
+      extensions: [extRaw],
+    });
+  }
+  filters.push({
+    name: isEn ? 'All Files' : '所有文件',
+    extensions: ['*'],
+  });
+  return filters;
+}
+
+/**
  * 在主进程执行各类文件操作（对齐 Codex 菜单功能集合）。
  * 执行前强制进行存在性、权限与可执行文件二次安全校验，防止前端参数伪造。
  *
- * @param {object} request 操作请求 { action, filePath, appPath?, appKind?, appLabel?, extraBlockedExts? }
+ * @param {object} request 操作请求 { action, filePath, locale?, appPath?, appKind?, appLabel?, extraBlockedExts? }
  * @param {object} deps 依赖注入 { fs?, shell, clipboard?, dialog?, nativeImage?, browserWindow?, spawnOpenAs?, spawnApp?, platform? }
  * @returns {Promise<object>}
  */
 async function executeFileAction(request, deps) {
   const req = request || {};
+  const locale = req.locale === 'en' ? 'en' : 'zh';
+  const isEn = locale === 'en';
   const action = req.action;
   const rawPath = typeof req.filePath === 'string' ? req.filePath.trim() : '';
-  const fileName = rawPath ? path.win32.basename(rawPath) : '未知文件';
+  const fileName = rawPath ? path.win32.basename(rawPath) : (isEn ? 'Unknown file' : '未知文件');
   const platform = (deps && deps.platform) || process.platform;
 
   if (!rawPath || isNonLocalProtocol(rawPath)) {
@@ -151,7 +179,7 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: 'INVALID_PATH',
-      message: '目标不是有效的本地文件路径',
+      message: isEn ? 'Target is not a valid local file path' : '目标不是有效的本地文件路径',
       suggestReveal: false,
     };
   }
@@ -163,7 +191,7 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: 'UNSUPPORTED_ACTION',
-      message: `不支持的操作类型: ${String(action)}`,
+      message: isEn ? `Unsupported action: ${String(action)}` : `不支持的操作类型: ${String(action)}`,
       suggestReveal: false,
     };
   }
@@ -176,7 +204,7 @@ async function executeFileAction(request, deps) {
     readSync: typeof fsAdapter.readSync === 'function' ? fsAdapter.readSync.bind(fsAdapter) : null,
     closeSync: typeof fsAdapter.closeSync === 'function' ? fsAdapter.closeSync.bind(fsAdapter) : null,
     constants: fsAdapter.constants || fs.constants,
-  });
+  }, locale);
 
   if (disk.state !== 'ok') {
     return {
@@ -185,7 +213,7 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: disk.state === 'no_access' ? 'NO_ACCESS' : 'FILE_MISSING',
-      message: `${fileName}：${disk.reason}`,
+      message: isEn ? `${fileName}: ${disk.reason}` : `${fileName}：${disk.reason}`,
       suggestReveal: false,
     };
   }
@@ -202,7 +230,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'CLIPBOARD_UNAVAILABLE',
-        message: '剪贴板服务不可用',
+        message: isEn ? 'Clipboard service unavailable' : '剪贴板服务不可用',
         suggestReveal: true,
       };
     }
@@ -212,7 +240,7 @@ async function executeFileAction(request, deps) {
       action,
       fileName,
       filePath: rawPath,
-      message: `已复制路径：${fileName}`,
+      message: isEn ? `Copied path: ${fileName}` : `已复制路径：${fileName}`,
     };
   }
 
@@ -225,7 +253,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'UNSUPPORTED_CONTENT_TYPE',
-        message: `${fileName} 不支持复制文件内容`,
+        message: isEn ? `Cannot copy contents of ${fileName}` : `${fileName} 不支持复制文件内容`,
         suggestReveal: true,
       };
     }
@@ -236,7 +264,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'CLIPBOARD_UNAVAILABLE',
-        message: '剪贴板服务不可用',
+        message: isEn ? 'Clipboard service unavailable' : '剪贴板服务不可用',
         suggestReveal: false,
       };
     }
@@ -249,7 +277,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'FILE_TOO_LARGE',
-        message: `${fileName} 体积过大，请直接打开文件或使用「另存为」`,
+        message: isEn
+          ? `${fileName} is too large to copy. Open the file or use "Save as..." instead.`
+          : `${fileName} 体积过大，请直接打开文件或使用「另存为」`,
         suggestReveal: true,
       };
     }
@@ -260,7 +290,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'UNSUPPORTED_CONTENT_TYPE',
-        message: `${fileName} 不是可复制的纯文本或图片格式`,
+        message: isEn
+          ? `${fileName} is not a supported text or image file`
+          : `${fileName} 不是可复制的纯文本或图片格式`,
         suggestReveal: true,
       };
     }
@@ -273,7 +305,7 @@ async function executeFileAction(request, deps) {
           fileName,
           filePath: rawPath,
           code: 'CLIPBOARD_UNAVAILABLE',
-          message: '剪贴板文本写入接口不可用',
+          message: isEn ? 'Clipboard text API unavailable' : '剪贴板文本写入接口不可用',
           suggestReveal: false,
         };
       }
@@ -284,7 +316,9 @@ async function executeFileAction(request, deps) {
         action,
         fileName,
         filePath: rawPath,
-        message: `已复制文件内容：${fileName}（${text.length} 字符）`,
+        message: isEn
+          ? `Copied file contents: ${fileName} (${text.length} chars)`
+          : `已复制文件内容：${fileName}（${text.length} 字符）`,
       };
     }
 
@@ -300,7 +334,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'CLIPBOARD_UNAVAILABLE',
-        message: '图片剪贴板接口不可用',
+        message: isEn ? 'Image clipboard API unavailable' : '图片剪贴板接口不可用',
         suggestReveal: true,
       };
     }
@@ -312,7 +346,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'IMAGE_LOAD_FAILED',
-        message: `无法解析图片 ${fileName}`,
+        message: isEn ? `Failed to decode image ${fileName}` : `无法解析图片 ${fileName}`,
         suggestReveal: true,
       };
     }
@@ -322,7 +356,7 @@ async function executeFileAction(request, deps) {
       action,
       fileName,
       filePath: rawPath,
-      message: `已复制图片到剪贴板：${fileName}`,
+      message: isEn ? `Copied image to clipboard: ${fileName}` : `已复制图片到剪贴板：${fileName}`,
     };
   }
 
@@ -335,7 +369,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'IS_DIRECTORY',
-        message: `${fileName} 是文件夹，暂不支持直接另存为`,
+        message: isEn
+          ? `${fileName} is a folder and cannot be saved directly`
+          : `${fileName} 是文件夹，暂不支持直接另存为`,
         suggestReveal: true,
       };
     }
@@ -346,7 +382,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'DIALOG_UNAVAILABLE',
-        message: '系统保存对话框接口不可用',
+        message: isEn ? 'System Save dialog unavailable' : '系统保存对话框接口不可用',
         suggestReveal: true,
       };
     }
@@ -361,8 +397,9 @@ async function executeFileAction(request, deps) {
       fsAdapter
     );
     const dialogArgs = {
-      title: '另存为',
+      title: isEn ? 'Save As' : '另存为',
       defaultPath: defaultSavePath,
+      filters: buildSaveAsFilters(rawPath, locale),
     };
     const saveRes = deps.browserWindow
       ? await deps.dialog.showSaveDialog(deps.browserWindow, dialogArgs)
@@ -396,7 +433,7 @@ async function executeFileAction(request, deps) {
       fileName: savedName,
       filePath: targetPath,
       savedPath: targetPath,
-      message: `已另存为：${savedName}`,
+      message: isEn ? `Saved as: ${savedName}` : `已另存为：${savedName}`,
       suggestReveal: true,
     };
   }
@@ -410,7 +447,7 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'SHELL_UNAVAILABLE',
-        message: '系统文件管理器接口不可用',
+        message: isEn ? 'File Explorer interface unavailable' : '系统文件管理器接口不可用',
         suggestReveal: false,
       };
     }
@@ -432,7 +469,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'EXECUTABLE_BLOCKED',
-        message: `出于安全考虑，禁止直接运行 ${fileName}，请改用「在资源管理器中打开」`,
+        message: isEn
+          ? `For security, running ${fileName} directly is blocked. Use "Reveal in File Explorer" instead.`
+          : `出于安全考虑，禁止直接运行 ${fileName}，请改用「在资源管理器中打开」`,
         suggestReveal: true,
       };
     }
@@ -445,7 +484,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'APP_NOT_FOUND',
-        message: `目标应用程序不存在或路径无效：${req.appLabel || appPath}`,
+        message: isEn
+          ? `Target application not found or invalid path: ${req.appLabel || appPath}`
+          : `目标应用程序不存在或路径无效：${req.appLabel || appPath}`,
         suggestReveal: true,
       };
     }
@@ -459,7 +500,9 @@ async function executeFileAction(request, deps) {
           fileName,
           filePath: rawPath,
           code: 'SCRIPT_EDITOR_ONLY',
-          message: `为防止误执行脚本 ${fileName}，仅允许使用文本/代码编辑器查看源码`,
+          message: isEn
+            ? `To prevent accidental script execution, ${fileName} can only be opened in a text/code editor.`
+            : `为防止误执行脚本 ${fileName}，仅允许使用文本/代码编辑器查看源码`,
           suggestReveal: true,
         };
       }
@@ -476,7 +519,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'OPEN_WITH_FAILED',
-        message: `无法使用 ${req.appLabel || path.win32.basename(appPath)} 打开 ${fileName}：${launchRes.error || '未知错误'}`,
+        message: isEn
+          ? `Could not open ${fileName} with ${req.appLabel || path.win32.basename(appPath)}: ${launchRes.error || 'Unknown error'}`
+          : `无法使用 ${req.appLabel || path.win32.basename(appPath)} 打开 ${fileName}：${launchRes.error || '未知错误'}`,
         suggestReveal: true,
       };
     }
@@ -497,7 +542,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'EXECUTABLE_BLOCKED',
-        message: `出于安全考虑，禁止对 ${fileName} 调起系统打开方式，请使用「在资源管理器中打开」`,
+        message: isEn
+          ? `For security, system "Open with" is blocked for ${fileName}. Use "Reveal in File Explorer" instead.`
+          : `出于安全考虑，禁止对 ${fileName} 调起系统打开方式，请使用「在资源管理器中打开」`,
         suggestReveal: true,
       };
     }
@@ -508,7 +555,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'PLATFORM_UNSUPPORTED',
-        message: '仅 Windows 支持系统「选择其他应用」对话框',
+        message: isEn
+          ? 'System "Choose another app" dialog is only supported on Windows'
+          : '仅 Windows 支持系统「选择其他应用」对话框',
         suggestReveal: true,
       };
     }
@@ -521,7 +570,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'OPEN_AS_FAILED',
-        message: `未能唤起系统选择应用对话框：${(res && res.error) || '未知错误'}`,
+        message: isEn
+          ? `Failed to launch system app chooser: ${(res && res.error) || 'Unknown error'}`
+          : `未能唤起系统选择应用对话框：${(res && res.error) || '未知错误'}`,
         suggestReveal: true,
       };
     }
@@ -541,7 +592,9 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: 'IS_DIRECTORY',
-      message: `${fileName} 是文件夹，请使用「在资源管理器中打开」查看`,
+      message: isEn
+        ? `${fileName} is a folder. Use "Reveal in File Explorer" instead.`
+        : `${fileName} 是文件夹，请使用「在资源管理器中打开」查看`,
       suggestReveal: true,
     };
   }
@@ -553,7 +606,9 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: 'EXECUTABLE_BLOCKED',
-      message: `出于安全考虑，禁止直接运行 ${fileName}，请改用「在资源管理器中打开」`,
+      message: isEn
+        ? `For security, running ${fileName} directly is blocked. Use "Reveal in File Explorer" instead.`
+        : `出于安全考虑，禁止直接运行 ${fileName}，请改用「在资源管理器中打开」`,
       suggestReveal: true,
     };
   }
@@ -565,7 +620,7 @@ async function executeFileAction(request, deps) {
       fileName,
       filePath: rawPath,
       code: 'SHELL_UNAVAILABLE',
-      message: '系统默认应用打开接口不可用',
+      message: isEn ? 'System default app interface unavailable' : '系统默认应用打开接口不可用',
       suggestReveal: true,
     };
   }
@@ -590,7 +645,9 @@ async function executeFileAction(request, deps) {
         fileName,
         filePath: rawPath,
         code: 'OPEN_AS_LAUNCHED',
-        message: `${fileName} 未配置默认应用，已唤起系统选择应用窗口`,
+        message: isEn
+          ? `No default app is associated with ${fileName}; launched system app chooser.`
+          : `${fileName} 未配置默认应用，已唤起系统选择应用窗口`,
       };
     }
   }
@@ -601,7 +658,9 @@ async function executeFileAction(request, deps) {
     fileName,
     filePath: rawPath,
     code: isNoAssociationError(openErr) ? 'NO_DEFAULT_APP' : 'OPEN_FAILED',
-    message: `无法打开 ${fileName}：${openErr}。您可使用「在资源管理器中打开」手动查看`,
+    message: isEn
+      ? `Unable to open ${fileName}: ${openErr}. Use "Reveal in File Explorer" to view manually.`
+      : `无法打开 ${fileName}：${openErr}。您可使用「在资源管理器中打开」手动查看`,
     suggestReveal: true,
   };
 }
@@ -611,5 +670,6 @@ module.exports = {
   isNoAssociationError,
   isInternalArtifactPath,
   resolveSaveAsDefaultPath,
+  buildSaveAsFilters,
   executeFileAction,
 };
